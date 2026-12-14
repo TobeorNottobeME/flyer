@@ -1,0 +1,405 @@
+{% doc %}
+  Full-screen zoom for the product gallery. Each image of the gallery carries a
+  button (data-zoom-open) and a <template data-zoom-template> holding the same
+  photo rendered by Liquid at up to 3000 px (srcset, sizes, its own alt); the
+  button opens this dialog with a copy of it. Double-tap (or double-click) zooms in where the finger lands and
+  back out; on a phone, two fingers pinch the photo from 1 to 4 times around
+  the point between them, and one finger moves a zoomed photo (the stage
+  takes these gestures, so the page does not zoom instead). A short hint
+  names the gestures, then fades. The
+  Zoom button does the same from the keyboard; Escape, the close button and
+  the browser's Back button close it. Previous and next buttons (and the
+  arrow keys while the photo is not zoomed) move through the gallery's photos
+  without leaving the dialog, and a status line says which photo is shown.
+
+  @example
+  {% render 'media-zoom' %}
+{% enddoc %}
+
+<fl-media-zoom>
+  <dialog class="fl-zoom" data-zoom-dialog data-scroll-lock aria-label="{{ 'products.product.zoom_label' | t }}">
+    <div class="fl-zoom__bar">
+      <div class="fl-zoom__nav" data-zoom-nav hidden>
+        <button type="button" class="fl-zoom__btn" data-zoom-prev>
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
+            <path d="m12.5 4.5-5.5 5.5 5.5 5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="visually-hidden">{{ 'products.product.zoom_previous' | t }}</span>
+        </button>
+        <button type="button" class="fl-zoom__btn" data-zoom-next>
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
+            <path d="m7.5 4.5 5.5 5.5-5.5 5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="visually-hidden">{{ 'products.product.zoom_next' | t }}</span>
+        </button>
+      </div>
+      <button type="button" class="fl-zoom__btn" data-zoom-toggle aria-pressed="false">
+        {{- 'products.product.zoom_toggle' | t -}}
+      </button>
+      <button type="button" class="fl-zoom__btn fl-zoom__close" data-zoom-close>
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
+          <path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+        <span class="visually-hidden">{{ 'accessibility.dialog.close_button' | t }}</span>
+      </button>
+    </div>
+    <div class="fl-zoom__stage" data-zoom-stage></div>
+    <p class="visually-hidden" data-zoom-status role="status"></p>
+    <p class="fl-zoom__hint" data-zoom-hint>{{ 'products.product.zoom_hint' | t }}</p>
+  </dialog>
+</fl-media-zoom>
+
+<script>
+  (function () {
+    if (customElements.get('fl-media-zoom')) return;
+
+    class FlMediaZoom extends HTMLElement {
+      connectedCallback() {
+        if (this.flListeners) this.flListeners.abort();
+        this.flListeners = new AbortController();
+        const signal = this.flListeners.signal;
+        this.dialog = this.querySelector('[data-zoom-dialog]');
+        this.stage = this.querySelector('[data-zoom-stage]');
+        this.hint = this.querySelector('[data-zoom-hint]');
+        this.toggleButton = this.querySelector('[data-zoom-toggle]');
+        this.nav = this.querySelector('[data-zoom-nav]');
+        this.status = this.querySelector('[data-zoom-status]');
+        if (!this.dialog || typeof this.dialog.showModal !== 'function') return;
+
+        document.addEventListener('click', (event) => {
+          const opener = event.target.closest('[data-zoom-open]');
+          if (opener) this.open(opener);
+        }, { signal });
+        this.querySelector('[data-zoom-close]').addEventListener('click', () => this.dialog.close(), { signal });
+        this.toggleButton.addEventListener('click', () => this.setZoom(!this.zoomed), { signal });
+        this.querySelector('[data-zoom-prev]').addEventListener('click', () => this.step(-1), { signal });
+        this.querySelector('[data-zoom-next]').addEventListener('click', () => this.step(1), { signal });
+        // The arrow keys move between photos while the photo is not zoomed in
+        // (a zoomed photo keeps them for scrolling).
+        this.dialog.addEventListener('keydown', (event) => {
+          if (this.zoomed || event.altKey || event.ctrlKey || event.metaKey) return;
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          if (this.nav.hidden) return;
+          event.preventDefault();
+          const forward = event.key === 'ArrowRight';
+          this.step(forward === (document.documentElement.dir === 'rtl') ? -1 : 1);
+        }, { signal });
+        this.stage.addEventListener('dblclick', (event) => {
+          // A double-tap is already handled by the touch gestures below.
+          if (this.touchTime && Date.now() - this.touchTime < 600) return;
+          this.setZoom(!this.zoomed, event);
+        }, { signal });
+        // Touch and pen: two fingers pinch the photo (1 to 4 times), one finger
+        // moves a zoomed photo, two quick taps zoom in where the finger lands
+        // and back out. The stage takes these gestures itself (touch-action:
+        // none), so the page does not zoom instead.
+        this.pointers = new Map();
+        this.stage.addEventListener('pointerdown', (event) => this.onPointerDown(event), { signal });
+        this.stage.addEventListener('pointermove', (event) => this.onPointerMove(event), { signal });
+        this.stage.addEventListener('pointerup', (event) => this.onPointerUp(event, false), { signal });
+        this.stage.addEventListener('pointercancel', (event) => this.onPointerUp(event, true), { signal });
+        this.dialog.addEventListener('close', () => {
+          if (window.flHistory) window.flHistory.close('zoom');
+          this.setZoom(false);
+          if (this.opener && document.contains(this.opener)) this.opener.focus();
+          this.opener = null;
+        }, { signal });
+      }
+
+      disconnectedCallback() {
+        if (this.flListeners) this.flListeners.abort();
+      }
+
+      open(opener) {
+        if (!this.show(opener)) return;
+        this.opener = opener;
+        this.status.textContent = '';
+        this.dialog.showModal();
+        if (window.flHistory) window.flHistory.open('zoom', () => this.dialog.close());
+        // The gesture hint shows for a moment, then fades.
+        this.hint.classList.add('is-shown');
+        clearTimeout(this.hintTimer);
+        this.hintTimer = setTimeout(() => this.hint.classList.remove('is-shown'), 2500);
+      }
+
+      // The photos of the same gallery, in page order.
+      openers(opener) {
+        const scope = opener.closest('section') || document;
+        return [...scope.querySelectorAll('[data-zoom-open]')];
+      }
+
+      // Puts the photo of this opener on the stage; false without a photo.
+      show(opener) {
+        const template = opener.parentElement ? opener.parentElement.querySelector('template[data-zoom-template]') : null;
+        if (!template) return false;
+        this.current = opener;
+        this.stage.replaceChildren(template.content.cloneNode(true));
+        this.img = this.stage.querySelector('img');
+        if (this.img) this.img.loading = 'eager';
+        this.pointers.clear();
+        this.pinch = null;
+        this.setZoom(false);
+        this.nav.hidden = this.openers(opener).length < 2;
+        return true;
+      }
+
+      step(direction) {
+        if (!this.current) return;
+        const list = this.openers(this.current);
+        if (list.length < 2) return;
+        const index = list.indexOf(this.current);
+        const next = list[(index + direction + list.length) % list.length];
+        if (this.show(next)) this.status.textContent = next.dataset.zoomPosition || '';
+      }
+
+      onPointerDown(event) {
+        if (event.pointerType === 'mouse') return;
+        // The stage keeps the finger while it moves, even past its edges.
+        try {
+          this.stage.setPointerCapture(event.pointerId);
+        } catch {
+          // A pointer that is already gone cannot be captured.
+        }
+        this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (this.pointers.size === 1) {
+          this.tapStart = { x: event.clientX, y: event.clientY };
+          this.gestureMoved = false;
+        }
+        if (this.pointers.size >= 2) this.startPinch();
+      }
+
+      startPinch() {
+        const [a, b] = [...this.pointers.values()];
+        this.pinch = { distance: Math.hypot(b.x - a.x, b.y - a.y) || 1, scale: this.scale || 1 };
+        this.gestureMoved = true;
+      }
+
+      onPointerMove(event) {
+        const last = this.pointers.get(event.pointerId);
+        if (!last) return;
+        const point = { x: event.clientX, y: event.clientY };
+        this.pointers.set(event.pointerId, point);
+        if (this.pointers.size >= 2 && this.pinch) {
+          const [a, b] = [...this.pointers.values()];
+          const ratio = Math.hypot(b.x - a.x, b.y - a.y) / this.pinch.distance;
+          this.applyScale(Math.min(4, Math.max(1, this.pinch.scale * ratio)), (a.x + b.x) / 2, (a.y + b.y) / 2);
+          return;
+        }
+        if (this.tapStart && Math.hypot(point.x - this.tapStart.x, point.y - this.tapStart.y) > 10) this.gestureMoved = true;
+        if (!this.zoomed) return;
+        this.stage.scrollLeft -= point.x - last.x;
+        this.stage.scrollTop -= point.y - last.y;
+      }
+
+      onPointerUp(event, cancelled) {
+        if (!this.pointers.delete(event.pointerId)) return;
+        this.touchTime = Date.now();
+        if (this.pointers.size >= 2) {
+          this.startPinch();
+          return;
+        }
+        if (this.pinch) {
+          this.pinch = null;
+          if (this.scale <= 1.05) this.setZoom(false);
+        }
+        if (this.pointers.size > 0 || cancelled || this.gestureMoved) return;
+        this.onTap(event);
+      }
+
+      // Double-tap: two taps within 300 ms (dblclick does not fire on every
+      // touch browser).
+      onTap(event) {
+        const now = Date.now();
+        if (this.lastTap && now - this.lastTap < 300) {
+          event.preventDefault();
+          this.setZoom(!this.zoomed, event);
+          this.lastTap = 0;
+        } else {
+          this.lastTap = now;
+        }
+      }
+
+      // The point between the fingers stays where it is while the photo grows.
+      applyScale(scale, clientX, clientY) {
+        const rect = this.stage.getBoundingClientRect();
+        const localX = clientX - rect.left;
+        const localY = clientY - rect.top;
+        const ratioX = (this.stage.scrollLeft + localX) / this.stage.scrollWidth;
+        const ratioY = (this.stage.scrollTop + localY) / this.stage.scrollHeight;
+        this.scale = scale;
+        this.stage.style.setProperty('--zoom-scale', String(scale));
+        this.markZoomed(scale > 1);
+        this.stage.scrollLeft = ratioX * this.stage.scrollWidth - localX;
+        this.stage.scrollTop = ratioY * this.stage.scrollHeight - localY;
+      }
+
+      markZoomed(on) {
+        this.zoomed = on;
+        this.dialog.classList.toggle('is-zoomed', on);
+        if (this.toggleButton) this.toggleButton.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+
+      setZoom(on, event) {
+        this.scale = on ? 2.5 : 1;
+        this.stage.style.setProperty('--zoom-scale', String(this.scale));
+        this.markZoomed(on);
+        if (!on || !event || !this.img) return;
+        // Bring the point under the finger (or the pointer) to the centre.
+        const rect = this.img.getBoundingClientRect();
+        const x = (event.clientX - rect.left) / rect.width;
+        const y = (event.clientY - rect.top) / rect.height;
+        requestAnimationFrame(() => {
+          this.stage.scrollLeft = x * this.stage.scrollWidth - this.stage.clientWidth / 2;
+          this.stage.scrollTop = y * this.stage.scrollHeight - this.stage.clientHeight / 2;
+        });
+      }
+    }
+
+    customElements.define('fl-media-zoom', FlMediaZoom);
+  })();
+</script>
+
+{% stylesheet %}
+  .fl-zoom {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    color: var(--color-ink);
+    background: var(--color-bg);
+    border: 0;
+  }
+
+  .fl-zoom[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .fl-zoom::backdrop {
+    background: var(--color-bg);
+  }
+
+  .fl-zoom__bar {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .fl-zoom__nav {
+    display: flex;
+    gap: 8px;
+    margin-inline-end: auto;
+  }
+
+  .fl-zoom__nav[hidden] {
+    display: none;
+  }
+
+  [dir='rtl'] .fl-zoom__nav svg {
+    transform: scaleX(-1);
+  }
+
+  .fl-zoom__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 48px;
+    min-height: 48px;
+    padding: 0 12px;
+    font: inherit;
+    color: var(--color-ink);
+    background: none;
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-btn);
+    cursor: pointer;
+  }
+
+  .fl-zoom__btn[aria-pressed='true'] {
+    color: var(--color-bg);
+    background: var(--color-ink);
+  }
+
+  .fl-zoom__stage {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    cursor: zoom-in;
+    /* Pinch, pan and double-tap are handled by the script: the page itself
+       must not zoom or scroll under the fingers. */
+    touch-action: none;
+  }
+
+  .fl-zoom__img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .fl-zoom.is-zoomed .fl-zoom__stage {
+    cursor: zoom-out;
+  }
+
+  /* 2.5 times from the Zoom button and the double-tap, 1 to 4 times by pinch. */
+  .fl-zoom.is-zoomed .fl-zoom__img {
+    width: calc(var(--zoom-scale, 2.5) * 100%);
+    max-width: none;
+    height: auto;
+  }
+
+  .fl-zoom__hint {
+    position: absolute;
+    bottom: 24px;
+    left: 50%;
+    margin: 0;
+    padding: 8px 16px;
+    color: var(--color-bg);
+    background: var(--color-ink);
+    border-radius: var(--radius-btn);
+    opacity: 0;
+    transform: translateX(-50%);
+    transition: opacity 0.4s ease;
+    pointer-events: none;
+  }
+
+  .fl-zoom__hint.is-shown {
+    opacity: 1;
+  }
+
+  .fl-gallery__zoom {
+    position: absolute;
+    inset-block-end: 12px;
+    inset-inline-end: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    color: var(--color-ink);
+    background: var(--color-bg);
+    border: 1px solid var(--color-control-border);
+    border-radius: 50%;
+    cursor: zoom-in;
+  }
+
+  /* On a photo a one-colour ring can vanish: two tones (WCAG technique C40).
+     The ink band sits inside the button's own light disc, so it always turns
+     light to ink whatever the picture; the light band outside parts it from
+     the photo (outside the disc, an ink band could meet a picture turning from
+     black to light within its 3px: 1.56:1, wishlist heart, 2.0.0 measure). The
+     outline turns transparent, so high contrast mode still draws it. */
+  .fl-gallery__zoom:focus-visible {
+    outline-color: transparent;
+    box-shadow: inset 0 0 0 3px var(--color-ink), 0 0 0 3px var(--color-bg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fl-zoom__hint {
+      transition: none;
+    }
+  }
+{% endstylesheet %}

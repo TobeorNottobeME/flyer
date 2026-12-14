@@ -1,0 +1,882 @@
+{% doc %}
+  Filters and sorting toolbar, shared by the collection page and the search
+  results page: both expose the same filters, sort_options, sort_by and
+  default_sort_by, so the markup, the CSS (section collection) and the
+  fl-collection-filters element are written once.
+
+  The behaviour sits in this snippet's own javascript tag, at the end of the
+  file. It used to sit in the collection section's javascript tag, which
+  Shopify only runs on the pages that render that section: on the search page
+  the element was never defined, and a facet or a sort changed nothing
+  (1.8.17). Kept in the snippet, the script follows the toolbar wherever it is
+  rendered.
+
+  @param {object} results - collection or search object (filters, sort_options, sort_by)
+  @param {string} form_id - unique id, used by every field's label
+  @param {string} action - where the form submits (collection.url, routes.search_url)
+  @param {string} [count_text] - already translated count line shown beside the sort select
+  @param {string} clear_url - "Clear all" destination, sort kept
+  @param {string} wrapper_class - class of the <fl-collection-filters> element
+  @param {string} [terms] - search terms; only then are q and options[prefix] carried
+  @param {string} [section_id] - id of the section that renders the toolbar: on phones the filter sheet asks it for the number of results before applying
+  @param {string} [open_filters] - section setting: which filter groups the phone sheet opens (key: price, size and color; all; none)
+
+  @example
+  {% render 'facets-toolbar', results: collection, form_id: 'Facets', action: collection.url, count_text: count, clear_url: clear, wrapper_class: 'fl-collection__toolbar' %}
+{% enddoc %}
+
+{%- liquid
+  assign sort_by = results.sort_by | default: results.default_sort_by
+  # Collection: the products matching the filters; search: the results.
+  assign results_count = results.products_count | default: results.results_count | default: 0
+
+  assign active_count = 0
+  for f in results.filters
+    if f.type == 'price_range'
+      if f.min_value.value or f.max_value.value
+        assign active_count = active_count | plus: 1
+      endif
+    else
+      assign active_count = active_count | plus: f.active_values.size
+    endif
+  endfor
+-%}
+
+<fl-collection-filters
+  class="{{ wrapper_class }}"
+  data-section-id="{{ section_id }}"
+  data-results-count="{{ results_count }}"
+  {%- if terms == blank %}
+    data-collection-id="{{ results.id }}"
+    data-collection-handle="{{ results.handle }}"
+  {%- endif %}
+  data-show-one="{{ 'collections.filters.show_results.one' | t: count: '[count]' }}"
+  data-show-other="{{ 'collections.filters.show_results.other' | t: count: '[count]' }}"
+  data-show-over="{{ 'collections.filters.show_results_over_limit' | t }}"
+>
+  <form
+    id="{{ form_id }}"
+    class="fl-toolbar"
+    method="get"
+    action="{{ action }}"
+    aria-label="{{ 'collections.filters.filters_title' | t }}"
+    data-filter-form
+  >
+    {%- if terms != blank -%}
+      {%- comment -%}
+        Search page: the query has to travel with every filter and sort
+        submission, or the form would reload the page without its terms.
+        options[prefix] keeps the same prefix matching as the search form.
+      {%- endcomment -%}
+      <input type="hidden" name="q" value="{{ terms | escape }}">
+      <input type="hidden" name="options[prefix]" value="last">
+    {%- endif -%}
+    {%- if results.filters.size > 0 -%}
+      <details class="fl-toolbar__drawer" data-facets-drawer>
+        <summary class="fl-toolbar__drawer-toggle">
+          <span>{{ 'collections.filters.filter_button' | t }}</span>
+          {%- if active_count > 0 -%}
+            <span class="fl-facet__badge" aria-hidden="true">{{ active_count }}</span>
+            <span class="visually-hidden">{{ 'collections.filters.selected' | t: count: active_count }}</span>
+          {%- endif -%}
+          <svg class="fl-caret" aria-hidden="true" focusable="false" width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </summary>
+
+        <div class="fl-toolbar__facets" id="{{ form_id }}-sheet" data-facets-sheet>
+          {%- comment -%}
+            Phones: the facets open as a full-screen sheet, with its own title
+            and close button on top and, at the bottom, one button that applies
+            every choice at once and says how many results it will show.
+          {%- endcomment -%}
+          <div class="fl-toolbar__sheet-head">
+            <span class="fl-toolbar__sheet-title" id="{{ form_id }}-sheet-title">{{ 'collections.filters.filters_title' | t }}</span>
+            <button type="button" class="fl-toolbar__sheet-close" data-facets-close>
+              <span class="visually-hidden">{{ 'accessibility.dialog.close_button' | t }}</span>
+              <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M1 1l12 12M13 1L1 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+          {%- for filter in results.filters -%}
+            {%- liquid
+              # Key groups (price, size, color, swatches) are the ones the
+              # phone sheet can open by default, as the section setting says;
+              # the others stay folded. As drop-downs on larger screens they
+              # all start closed (see syncLayout in the script).
+              assign facet_param = filter.param_name | downcase
+              assign facet_key = false
+              if filter.type == 'price_range' or filter.presentation == 'swatch'
+                assign facet_key = true
+              elsif facet_param contains 'size' or facet_param contains 'color' or facet_param contains 'colour'
+                assign facet_key = true
+              elsif facet_param contains 'taille' or facet_param contains 'couleur'
+                assign facet_key = true
+              endif
+            -%}
+            {%- if filter.type == 'price_range' -%}
+              {%- liquid
+                assign price_active = false
+                if filter.min_value.value or filter.max_value.value
+                  assign price_active = true
+                endif
+                # Same currency format as snippets/price.liquid (theme
+                # setting Currency format > Show currency codes).
+                if settings.currency_code_enabled
+                  assign max_price = filter.range_max | money_with_currency
+                else
+                  assign max_price = filter.range_max | money
+                endif
+                # Number inputs need a dot-decimal value. Going through
+                # money_without_currency yields "53,33" in comma-decimal
+                # locales, and stripping the comma multiplied it by 100.
+                assign max_placeholder = filter.range_max | divided_by: 100.0
+              -%}
+              <details class="fl-facet" data-facet{% if open_filters == 'all' or facet_key and open_filters == 'key' %} open data-facet-open{% endif %}>
+                <summary class="fl-facet__toggle">
+                  <span class="fl-facet__name" id="{{ form_id }}-{{ filter.param_name | handleize }}-name">{{ filter.label | escape }}</span>
+                  {%- if price_active -%}
+                    <span class="fl-facet__badge" aria-hidden="true">1</span>
+                    <span class="visually-hidden">{{ 'collections.filters.selected' | t: count: 1 }}</span>
+                  {%- endif -%}
+                  <svg class="fl-caret" aria-hidden="true" focusable="false" width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </summary>
+                <div class="fl-facet__panel" role="group" aria-labelledby="{{ form_id }}-{{ filter.param_name | handleize }}-name">
+                  <p class="fl-facet__note">{{ 'collections.filters.highest_price_html' | t: price: max_price }}</p>
+                  <div class="fl-facet__price-row">
+                    <div class="fl-facet__price-field">
+                      <label class="fl-label" for="{{ form_id }}-price-min">{{ 'collections.filters.from' | t }}</label>
+                      <input
+                        id="{{ form_id }}-price-min"
+                        class="fl-input fl-facet__price-input"
+                        type="number"
+                        name="{{ filter.min_value.param_name }}"
+                        {%- if filter.min_value.value %}
+                          value="{{ filter.min_value.value | divided_by: 100.0 }}"
+                        {%- endif %}
+                        placeholder="0"
+                        min="0"
+                        max="{{ max_placeholder }}"
+                        step="0.01"
+                        inputmode="decimal"
+                      >
+                    </div>
+                    <div class="fl-facet__price-field">
+                      <label class="fl-label" for="{{ form_id }}-price-max">{{ 'collections.filters.to' | t }}</label>
+                      <input
+                        id="{{ form_id }}-price-max"
+                        class="fl-input fl-facet__price-input"
+                        type="number"
+                        name="{{ filter.max_value.param_name }}"
+                        {%- if filter.max_value.value %}
+                          value="{{ filter.max_value.value | divided_by: 100.0 }}"
+                        {%- endif %}
+                        placeholder="{{ max_placeholder }}"
+                        min="0"
+                        max="{{ max_placeholder }}"
+                        step="0.01"
+                        inputmode="decimal"
+                      >
+                    </div>
+                  </div>
+                  <button type="submit" class="fl-btn fl-btn--secondary fl-facet__price-apply">
+                    {{ 'collections.filters.apply_button' | t }}
+                  </button>
+                </div>
+              </details>
+            {%- else -%}
+              <details class="fl-facet" data-facet{% if open_filters == 'all' or facet_key and open_filters == 'key' %} open data-facet-open{% endif %}>
+                <summary class="fl-facet__toggle">
+                  <span class="fl-facet__name" id="{{ form_id }}-{{ filter.param_name | handleize }}-name">{{ filter.label | escape }}</span>
+                  {%- if filter.active_values.size > 0 -%}
+                    <span class="fl-facet__badge" aria-hidden="true">{{ filter.active_values.size }}</span>
+                    <span class="visually-hidden">{{ 'collections.filters.selected' | t: count: filter.active_values.size }}</span>
+                  {%- endif -%}
+                  <svg class="fl-caret" aria-hidden="true" focusable="false" width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </summary>
+                <div class="fl-facet__panel" role="group" aria-labelledby="{{ form_id }}-{{ filter.param_name | handleize }}-name">
+                  {%- comment -%}
+                    Long lists show their first ten values (and every ticked
+                    one); a "Show more" button under the list reveals the rest,
+                    instead of a scroll area inside the panel. Without
+                    JavaScript the whole list stays visible.
+                  {%- endcomment -%}
+                  {%- assign list_id = form_id | append: '-' | append: filter.param_name | handleize | append: '-values' -%}
+                  {%- assign extra_count = 0 -%}
+                  <ul class="fl-facet__list fl-facet__list--truncated" role="list" id="{{ list_id }}">
+                    {%- for value in filter.values -%}
+                      {%- assign value_id = form_id | append: '-' | append: filter.param_name | handleize | append: '-' | append: forloop.index -%}
+                      {%- assign value_extra = false -%}
+                      {%- if forloop.index > 10 and value.active == false -%}
+                        {%- assign value_extra = true -%}
+                        {%- assign extra_count = extra_count | plus: 1 -%}
+                      {%- endif -%}
+                      <li class="fl-facet__item{% if value_extra %} fl-facet__item--extra{% endif %}">
+                        <label
+                          class="fl-facet__option{% if value.count == 0 and value.active == false %} fl-facet__option--empty{% endif %}"
+                          for="{{ value_id }}"
+                        >
+                          <input
+                            id="{{ value_id }}"
+                            type="checkbox"
+                            class="fl-facet__checkbox"
+                            name="{{ value.param_name }}"
+                            value="{{ value.value | escape }}"
+                            {% if value.active %}checked{% endif %}
+                            {% if value.count == 0 and value.active == false %}disabled{% endif %}
+                          >
+                          {%- comment -%}
+                            Swatch filters (Search & Discovery: Color, Pattern…)
+                            show their colour or image next to the name, which
+                            stays the accessible name.
+                          {%- endcomment -%}
+                          {%- if filter.presentation == 'swatch' and value.swatch -%}
+                            {%- if value.swatch.image -%}
+                              <span class="fl-facet__swatch" aria-hidden="true">{{ value.swatch.image | image_url: width: 64 | image_tag: alt: '', loading: 'lazy', width: 20, height: 20, widths: '32, 64', sizes: '20px', class: 'fl-facet__swatch-img' }}</span>
+                            {%- elsif value.swatch.color -%}
+                              <span class="fl-facet__swatch" style="background-color: {{ value.swatch.color }}" aria-hidden="true"></span>
+                            {%- endif -%}
+                          {%- elsif filter.presentation == 'image' and value.image -%}
+                            <span class="fl-facet__swatch" aria-hidden="true">{{ value.image | image_url: width: 64 | image_tag: alt: '', loading: 'lazy', width: 20, height: 20, widths: '32, 64', sizes: '20px', class: 'fl-facet__swatch-img' }}</span>
+                          {%- endif -%}
+                          <span class="fl-facet__option-label">{{ value.label | escape }}</span>
+                          <span class="fl-facet__option-count">{{ value.count }}</span>
+                        </label>
+                      </li>
+                    {%- endfor -%}
+                  </ul>
+                  {%- if extra_count > 0 -%}
+                    {%- assign more_label = 'collections.filters.show_more_values' | t: count: extra_count -%}
+                    <button
+                      type="button"
+                      class="fl-facet__more"
+                      aria-expanded="false"
+                      aria-controls="{{ list_id }}"
+                      data-facet-more
+                      data-more-label="{{ more_label }}"
+                      data-less-label="{{ 'collections.filters.show_fewer_values' | t }}"
+                    >
+                      {{- more_label -}}
+                    </button>
+                  {%- endif -%}
+                  <button type="submit" class="fl-btn fl-btn--secondary fl-facet__apply">
+                    {{ 'collections.filters.apply_button' | t }}
+                  </button>
+                </div>
+              </details>
+            {%- endif -%}
+          {%- endfor -%}
+
+          <noscript>
+            <button type="submit" class="fl-btn fl-toolbar__apply">
+              {{ 'collections.filters.apply_button' | t }}
+            </button>
+          </noscript>
+          <div class="fl-toolbar__sheet-foot">
+            <button type="submit" class="fl-btn fl-toolbar__show" data-facets-show>
+              {%- comment -%}
+                Shopify stops counting search results at 1,000: past that the
+                button shows no number rather than a total that is not the real one.
+              {%- endcomment -%}
+              {%- if results_count >= 1000 and terms != blank -%}
+                {{- 'collections.filters.show_results_over_limit' | t -}}
+              {%- else -%}
+                {{- 'collections.filters.show_results' | t: count: results_count -}}
+              {%- endif -%}
+            </button>
+          </div>
+        </div>
+      </details>
+    {%- endif -%}
+
+    <div class="fl-toolbar__end">
+      {%- comment -%}
+        The search page already prints its own count line above the toolbar, and
+        passes no text: no empty tag is left behind.
+      {%- endcomment -%}
+      {%- if count_text != blank -%}
+        <span class="fl-toolbar__count">{{ count_text }}</span>
+      {%- endif -%}
+      <div class="fl-toolbar__sort">
+        <label class="fl-toolbar__sort-label" for="{{ form_id }}-sort">{{ 'collections.sorting.sort_label' | t }}</label>
+        <select id="{{ form_id }}-sort" class="fl-select" name="sort_by" data-sort>
+          {%- for option in results.sort_options -%}
+            <option value="{{ option.value | escape }}" {% if option.value == sort_by %}selected{% endif %}>
+              {{- option.name | escape -}}
+            </option>
+          {%- endfor -%}
+        </select>
+        <button type="submit" class="fl-btn fl-btn--secondary fl-toolbar__sort-apply">
+          {{ 'collections.sorting.apply_button' | t }}
+        </button>
+      </div>
+    </div>
+  </form>
+
+  {%- comment -%}
+    Phones: the floating copy of the filter button is not here but after the
+    results (snippet facets-float, rendered by the section), so the keyboard
+    reaches it after the products; the script below finds it by the sheet it
+    opens.
+  {%- endcomment -%}
+
+  {%- if active_count > 0 -%}
+    <div class="fl-active-filters">
+      <ul class="fl-active-filters__list" role="list">
+        {%- for filter in results.filters -%}
+          {%- if filter.type == 'price_range' -%}
+            {%- if filter.min_value.value or filter.max_value.value -%}
+              {%- liquid
+                assign price_min_value = filter.min_value.value | default: 0
+                assign price_max_value = filter.max_value.value | default: filter.range_max
+                # Same currency format as snippets/price.liquid.
+                if settings.currency_code_enabled
+                  assign price_min = price_min_value | money_with_currency
+                  assign price_max = price_max_value | money_with_currency
+                else
+                  assign price_min = price_min_value | money
+                  assign price_max = price_max_value | money
+                endif
+              -%}
+              <li>
+                <a class="fl-active-filters__pill" href="{{ filter.url_to_remove }}">
+                  <span>{{ price_min }} – {{ price_max }}</span>
+                  <span class="visually-hidden">{{ 'collections.filters.remove_filter' | t: name: filter.label }}</span>
+                  <svg aria-hidden="true" focusable="false" width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                </a>
+              </li>
+            {%- endif -%}
+          {%- else -%}
+            {%- for value in filter.active_values -%}
+              <li>
+                <a class="fl-active-filters__pill" href="{{ value.url_to_remove }}">
+                  <span>{{ 'general.format.label_value' | t: label: filter.label, value: value.label }}</span>
+                  <span class="visually-hidden">{{ 'collections.filters.remove_filter' | t: name: value.label }}</span>
+                  <svg aria-hidden="true" focusable="false" width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                </a>
+              </li>
+            {%- endfor -%}
+          {%- endif -%}
+        {%- endfor -%}
+        <li>
+          <a class="fl-active-filters__clear" href="{{ clear_url }}">
+            {{- 'collections.filters.clear_all' | t -}}
+          </a>
+        </li>
+      </ul>
+    </div>
+  {%- endif -%}
+</fl-collection-filters>
+
+{% javascript %}
+  // Filters and sorting toolbar: the fl-collection-filters element. It lives in
+  // this snippet's own javascript tag, which Shopify runs on every page that
+  // renders the snippet (collection and search results) and nowhere else. It
+  // once sat in the collection section's javascript tag, which Shopify only
+  // runs on the pages that render that section: on /search the element was
+  // never defined and a facet or a sort did nothing (1.8.17).
+  {
+    class FlCollectionFilters extends HTMLElement {
+      connectedCallback() {
+        // Listeners set here are removed together on disconnect, so a
+        // re-inserted element never stacks a second copy of them.
+        if (this.flListeners) this.flListeners.abort();
+        this.flListeners = new AbortController();
+        this.flSignal = this.flListeners.signal;
+        this.form = this.querySelector('[data-filter-form]');
+        this.drawer = this.querySelector('[data-facets-drawer]');
+        this.facets = Array.from(this.querySelectorAll('[data-facet]'));
+        this.mq = window.matchMedia('(min-width: 750px)');
+
+        this.onMqChange = this.syncLayout.bind(this);
+        this.onDocClick = this.handleDocClick.bind(this);
+        this.onKeydown = this.handleKeydown.bind(this);
+        this.onSubmit = this.handleSubmit.bind(this);
+
+        // Nothing is sent when a box is ticked, a sort is chosen or focus leaves a
+        // price field (WCAG 3.2.2): the visitor applies the choice with the Apply
+        // button of the filter or of the sort, a real submit button.
+        if (this.form) this.form.addEventListener('submit', this.onSubmit, { signal: this.flSignal });
+
+        // As drop-downs (larger screens) one facet is open at a time; in the
+        // phone sheet the groups fold and unfold freely, the key groups open
+        // by default when the section setting asks for it.
+        this.facets.forEach((facet) => {
+          facet.addEventListener('toggle', () => {
+            if (!facet.open || this.isSheet()) return;
+            this.facets.forEach((other) => {
+              if (other !== facet) other.open = false;
+            });
+          }, { signal: this.flSignal });
+        });
+
+        // Long value lists: "Show more" reveals the values past the tenth.
+        for (const more of this.querySelectorAll('[data-facet-more]')) {
+          more.addEventListener('click', () => this.toggleValues(more), { signal: this.flSignal });
+        }
+
+        document.addEventListener('click', this.onDocClick, { signal: this.flSignal });
+        this.addEventListener('keydown', this.onKeydown, { signal: this.flSignal });
+        // Escape closes the phone sheet even when the focus is not inside it
+        // (a click on its plain text leaves the focus on the page).
+        this.onDocKeydown = this.handleDocKeydown.bind(this);
+        document.addEventListener('keydown', this.onDocKeydown, { signal: this.flSignal });
+        if (this.mq.addEventListener) this.mq.addEventListener('change', this.onMqChange, { signal: this.flSignal });
+
+        // Phones: the facets open as a full-screen sheet. Its bottom button applies
+        // every choice at once and says how many results that gives, recounted by
+        // the section itself after each change, before anything is applied.
+        this.showButton = this.querySelector('[data-facets-show]');
+        this.onSheetChange = this.handleSheetChange.bind(this);
+        this.onDrawerToggle = this.handleDrawerToggle.bind(this);
+        this.onPageShow = this.clearLoading.bind(this);
+        if (this.form) this.form.addEventListener('change', this.onSheetChange, { signal: this.flSignal });
+        if (this.drawer) this.drawer.addEventListener('toggle', this.onDrawerToggle, { signal: this.flSignal });
+        const close = this.querySelector('[data-facets-close]');
+        if (close) close.addEventListener('click', () => this.closeSheet(), { signal: this.flSignal });
+
+        this.initFloat();
+        // Back from the next page (bfcache): the grid is shown at full strength.
+        window.addEventListener('pageshow', this.onPageShow, { signal: this.flSignal });
+
+        this.syncLayout();
+      }
+
+      disconnectedCallback() {
+
+        if (this.flListeners) this.flListeners.abort();
+        if (this.floatFrame) cancelAnimationFrame(this.floatFrame);
+        document.removeEventListener('click', this.onDocClick);
+        document.removeEventListener('keydown', this.onDocKeydown);
+        if (this.form) this.form.removeEventListener('submit', this.onSubmit);
+        if (this.form) this.form.removeEventListener('change', this.onSheetChange);
+        if (this.drawer) this.drawer.removeEventListener('toggle', this.onDrawerToggle);
+        window.removeEventListener('pageshow', this.onPageShow);
+        if (this.mq && this.mq.removeEventListener) this.mq.removeEventListener('change', this.onMqChange);
+        if (this.countController) this.countController.abort();
+        document.documentElement.classList.remove('fl-facets-sheet-open');
+      }
+
+      initFloat() {
+        // Phones: the floating copy of the filter button (snippet facets-float,
+        // a bar after the results) opens the same sheet. The bar is sticky at
+        // the bottom of the screen and keeps its room after the results (CSS),
+        // so showing it never moves the page. It shows from the scroll event,
+        // which the browser fires before it draws the frame: never a frame
+        // late over text just read as uncovered (2.0.0 measure).
+        const sheet = this.querySelector('[data-facets-sheet]');
+        this.floatButton = sheet && sheet.id ? document.querySelector(`[data-facets-float][aria-controls="${CSS.escape(sheet.id)}"]`) : null;
+        this.floatBar = this.floatButton ? this.floatButton.closest('[data-facets-float-bar]') : null;
+        const toggle = this.drawer && this.drawer.querySelector('summary');
+        if (!this.floatButton || !this.floatBar || !toggle) {
+          this.floatButton = null;
+          this.floatBar = null;
+          return;
+        }
+        // It presses the toolbar's own button: the sheet opens by one path,
+        // with its history entry and its focus, whichever button was used.
+        this.floatButton.addEventListener('click', () => {
+          this.sheetOpener = this.floatButton;
+          toggle.click();
+        }, { signal: this.flSignal });
+        // One reading per frame: the frame callback asked from the scroll event
+        // runs in that same frame, before it is drawn.
+        const place = () => {
+          if (this.floatFrame) return;
+          this.floatFrame = requestAnimationFrame(() => {
+            this.floatFrame = 0;
+            this.placeFloat();
+          });
+        };
+        window.addEventListener('scroll', place, { passive: true, signal: this.flSignal });
+        window.addEventListener('resize', place, { passive: true, signal: this.flSignal });
+        // When the focus last moved: see keepFocusClear.
+        document.addEventListener('focusin', (event) => {
+          this.focusTime = event.timeStamp;
+        }, { signal: this.flSignal });
+      }
+
+      // The floating filter button, phones only (the sheet): shown once the
+      // toolbar's own button has gone under the header (--sticky-offset), and
+      // invisible again when it comes back. Wide and short screens have no bar
+      // (CSS).
+      placeFloat() {
+        if (!this.floatBar) return;
+        const toggle = this.drawer && this.drawer.querySelector('summary');
+        const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sticky-offset')) || 0;
+        this.showFloat(Boolean(toggle) && this.isSheet() && toggle.getBoundingClientRect().bottom <= top);
+      }
+
+      isFloat(node) {
+        return Boolean(this.floatButton && node instanceof Node && this.floatButton.contains(node));
+      }
+
+      showFloat(show) {
+        if (this.floatBar.hasAttribute('data-shown') === show) return;
+        this.floatBar.toggleAttribute('data-shown', show);
+        if (show) this.keepFocusClear();
+      }
+
+      // The bar never covers the control that has just taken the keyboard
+      // focus. A Tab can be the scroll that takes the toolbar's button away:
+      // the browser brings the next control to the bottom edge while the bar
+      // is still hidden, and the bar then shows over it (2.0.0 measure, search
+      // at 320 px: an add button at 506-568 under the bar at 503-568). The
+      // page scrolls that control back above the bar, whose
+      // scroll-padding-bottom applies now, in the same frame, before it is
+      // drawn. Only right after a focus move: a page the visitor scrolls on
+      // with the focus left behind is not pulled back.
+      keepFocusClear() {
+        const active = document.activeElement;
+        if (!active || active === document.body || !active.getBoundingClientRect || this.floatBar.contains(active)) return;
+        if (performance.now() - (this.focusTime || 0) > 1000) return;
+        try {
+          if (!active.matches(':focus-visible')) return;
+        } catch {
+          return;
+        }
+        const bar = this.floatBar.getBoundingClientRect();
+        const rect = active.getBoundingClientRect();
+        if (rect.bottom > bar.top && rect.top < bar.bottom) {
+          active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }
+      }
+
+      // Focus back on the button that opened the sheet: the floating one when it
+      // is still shown (the page does not jump back to the toolbar), else the
+      // toolbar's own.
+      focusOpener() {
+        let opener = this.sheetOpener || this.drawer.querySelector('summary');
+        if (opener === this.floatButton && !this.floatBar.hasAttribute('data-shown')) opener = this.drawer.querySelector('summary');
+        this.sheetOpener = null;
+        if (opener) opener.focus();
+      }
+
+      isSheet() {
+        return Boolean(this.drawer) && !this.drawer.classList.contains('fl-toolbar__drawer--inline');
+      }
+
+      handleDrawerToggle() {
+        const open = this.isSheet() && this.drawer.open;
+        // The page under the sheet does not scroll with it.
+        document.documentElement.classList.toggle('fl-facets-sheet-open', open);
+        if (this.floatButton) this.floatButton.setAttribute('aria-expanded', String(open));
+        // Back (button or gesture) closes the sheet instead of leaving the page:
+        // the shared overlay-history snippet adds the entry and its popstate
+        // listener calls closeSheet(true). Closed any other way, the entry is
+        // taken back off; closed by Back, it is already gone. A submit leaves
+        // the sheet open while the next page loads: the entry stays, as the
+        // search does when a suggestion is followed.
+        if (open && !this.sheetInHistory && window.flHistory) {
+          this.sheetInHistory = true;
+          window.flHistory.open('facets', () => this.closeSheet(true));
+        } else if (!open && this.sheetInHistory) {
+          this.sheetInHistory = false;
+          if (window.flHistory && !this.keepHistory) window.flHistory.close('facets');
+        }
+        if (!open) this.keepHistory = false;
+        if (open) {
+          // One layer at a time: a modal <dialog> still open (the menu drawer,
+          // the quick view) sits in the top layer, over the sheet, and keeps the
+          // focus and Escape to itself. It closes first, giving the focus back
+          // to its opener, and the sheet then takes the focus.
+          for (const dialog of this.modalDialogs()) dialog.close();
+          const first = this.drawer.querySelector('.fl-facets__first, .fl-facet > summary');
+          if (first) first.focus({ preventScroll: true });
+        }
+      }
+
+      // fromBack: the Back button closed it, its history entry is already gone.
+      closeSheet(fromBack) {
+        if (!this.drawer) return;
+        this.keepHistory = fromBack === true;
+        this.drawer.removeAttribute('open');
+        this.focusOpener();
+      }
+
+      handleSheetChange(event) {
+        if (!this.isSheet() || !this.showButton) return;
+        if (event.target && event.target.name === 'sort_by') return;
+        clearTimeout(this.countTimer);
+        this.countTimer = setTimeout(() => this.recount(), 300);
+      }
+
+      async recount() {
+        const sectionId = this.dataset.sectionId;
+        if (!sectionId || !this.form) return;
+        if (this.countController) this.countController.abort();
+        this.countController = new AbortController();
+        const url = this.targetUrl();
+        url.searchParams.set('section_id', sectionId);
+        this.showButton.setAttribute('aria-busy', 'true');
+        try {
+          const response = await fetch(url.toString(), { signal: this.countController.signal });
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+          const fresh = doc.querySelector('[data-results-count]');
+          if (!fresh) return;
+          const count = Number(fresh.getAttribute('data-results-count')) || 0;
+          // The plural form follows the page's language (French: 0 and 1 are "one").
+          const form = new Intl.PluralRules(document.documentElement.lang || 'en').select(count);
+          let template = form === 'one' ? this.dataset.showOne : this.dataset.showOther;
+          // Search counts stop at 1,000: the button then says "1,000+".
+          if (count >= 1000 && url.searchParams.has('q') && this.dataset.showOver) template = this.dataset.showOver;
+          if (template) this.showButton.textContent = template.replace('[count]', count);
+        } catch (error) {
+          // The button keeps its previous count and still applies the choice.
+          if (error && error.name === 'AbortError') return;
+        } finally {
+          this.showButton.removeAttribute('aria-busy');
+        }
+      }
+
+      setLoading() {
+        // The choice is acknowledged at once: the grid dims while the next page
+        // loads, and the toolbar says it is busy.
+        const grids = document.querySelectorAll('.fl-product-grid');
+        for (const grid of grids) {
+          grid.classList.add('is-loading');
+          grid.setAttribute('aria-busy', 'true');
+        }
+        if (this.form) this.form.classList.add('is-loading');
+      }
+
+      clearLoading() {
+        const grids = document.querySelectorAll('.fl-product-grid.is-loading');
+        for (const grid of grids) {
+          grid.classList.remove('is-loading');
+          grid.removeAttribute('aria-busy');
+        }
+        if (this.form) this.form.classList.remove('is-loading');
+      }
+
+      syncLayout() {
+        if (!this.drawer) return;
+        if (this.mq.matches) {
+          this.drawer.setAttribute('open', '');
+          this.drawer.classList.add('fl-toolbar__drawer--inline');
+          document.documentElement.classList.remove('fl-facets-sheet-open');
+          this.closeFacets();
+          // The sheet open on a phone became the column of a wider screen: its
+          // history entry goes, or Back would fold the column away.
+          if (this.sheetInHistory) {
+            this.sheetInHistory = false;
+            if (window.flHistory) window.flHistory.close('facets');
+          }
+        } else {
+          this.drawer.classList.remove('fl-toolbar__drawer--inline');
+          this.drawer.removeAttribute('open');
+          // The sheet opens on the groups the section setting names.
+          for (const facet of this.facets) facet.open = facet.hasAttribute('data-facet-open');
+        }
+        this.syncSheetRole();
+        this.placeFloat();
+      }
+
+      toggleValues(button) {
+        const list = document.getElementById(button.getAttribute('aria-controls'));
+        if (!list) return;
+        const expand = button.getAttribute('aria-expanded') !== 'true';
+        list.classList.toggle('fl-facet__list--truncated', !expand);
+        button.setAttribute('aria-expanded', String(expand));
+        button.textContent = expand ? button.dataset.lessLabel : button.dataset.moreLabel;
+        if (!expand) return;
+        // The keyboard lands on the first value just revealed.
+        const first = list.querySelector('.fl-facet__item--extra input:not([disabled])');
+        if (first) first.focus();
+      }
+
+      // On phones the facets cover the page, trap the focus and lock the scroll:
+      // they are announced as a modal dialog named by their title. As a column
+      // beside the grid they are plain content.
+      syncSheetRole() {
+        const sheet = this.drawer && this.drawer.querySelector('[data-facets-sheet]');
+        if (!sheet) return;
+        const title = sheet.querySelector('.fl-toolbar__sheet-title');
+        if (this.isSheet()) {
+          sheet.setAttribute('role', 'dialog');
+          sheet.setAttribute('aria-modal', 'true');
+          if (title && title.id) sheet.setAttribute('aria-labelledby', title.id);
+        } else {
+          sheet.removeAttribute('role');
+          sheet.removeAttribute('aria-modal');
+          sheet.removeAttribute('aria-labelledby');
+        }
+      }
+
+      handleSubmit(event) {
+        this.clampPriceInputs();
+        if (!this.form.checkValidity()) {
+          event.preventDefault();
+          // A field that constraint validation rejects would silently block
+          // requestSubmit(), and the browser cannot show its bubble inside a
+          // closed <details>. Open the offending facet (and the mobile
+          // drawer) first so the native message is actually visible.
+          const invalid = this.form.querySelector(':invalid');
+          if (invalid) {
+            if (this.drawer && this.drawer.contains(invalid)) this.drawer.setAttribute('open', '');
+            const facet = invalid.closest('[data-facet]');
+            if (facet) facet.open = true;
+          }
+          this.form.reportValidity();
+          return;
+        }
+        this.setLoading();
+        // shopify:collection:update (collection) or shopify:search:update (search
+        // results), from the form, before the next page: its promise resolves with
+        // the number of results, counted by the section, then the page follows.
+        if (!window.flEvents || !this.dataset.sectionId) return;
+        event.preventDefault();
+        const url = this.targetUrl(event.submitter);
+        const isSearch = url.searchParams.has('q');
+        const update = isSearch
+          ? window.flEvents.searchUpdate(this.form, url.searchParams.get('q'), url.searchParams)
+          : window.flEvents.collectionUpdate(
+              this.form,
+              {
+                id: this.dataset.collectionId || null,
+                handle: this.dataset.collectionHandle || '',
+                productsCount: Number(this.dataset.resultsCount) || 0
+              },
+              url.searchParams
+            );
+        (async () => {
+          try {
+            update.resolveWith(await this.countAt(url));
+          } catch (error) {
+            update.reject(error);
+          } finally {
+            window.location.assign(url.pathname + url.search);
+          }
+        })();
+      }
+
+      targetUrl(submitter) {
+        const url = new URL(this.form.action, window.location.origin);
+        let data;
+        try {
+          data = new FormData(this.form, submitter || undefined);
+        } catch {
+          data = new FormData(this.form);
+        }
+        data.forEach((value, key) => {
+          if (value !== '') url.searchParams.append(key, value);
+        });
+        return url;
+      }
+
+      async countAt(url) {
+        const fetchUrl = new URL(url);
+        fetchUrl.searchParams.set('section_id', this.dataset.sectionId);
+        const response = await fetch(fetchUrl.toString());
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const fresh = doc.querySelector('[data-results-count]');
+        return fresh ? Number(fresh.getAttribute('data-results-count')) || 0 : 0;
+      }
+
+      clampPriceInputs() {
+        // Out-of-range or off-step price values (e.g. 99 when max is 32, or
+        // 14.999) must not veto an unrelated filter/sort submit: clamp them
+        // to the input bounds and round to the step instead. Shopify clamps
+        // price filters server-side anyway, so this never changes results.
+        const inputs = this.form.querySelectorAll('.fl-facet__price-input');
+        inputs.forEach((input) => {
+          if (input.value === '') return;
+          let value = Number(input.value);
+          if (Number.isNaN(value)) return;
+          const min = Number(input.min);
+          const max = Number(input.max);
+          if (input.min !== '' && !Number.isNaN(min)) value = Math.max(value, min);
+          if (input.max !== '' && !Number.isNaN(max)) value = Math.min(value, max);
+          // Rounded to the field's own step: the number of decimals follows the
+          // step the template sets, never a fixed two.
+          const step = Number(input.step);
+          if (step > 0) {
+            const factor = Math.round(1 / step);
+            value = factor > 0 ? Math.round(value * factor) / factor : value;
+          }
+          input.value = String(value);
+          // A message left by an earlier attempt no longer applies to this value.
+          if (input.hasAttribute('data-fl-validity')) {
+            input.setCustomValidity('');
+            input.removeAttribute('data-fl-validity');
+          }
+        });
+      }
+
+      handleDocClick(event) {
+        // The floating filter button lives after the results, outside the
+        // toolbar: its click has just opened the sheet and must not close it.
+        if (this.contains(event.target) || this.isFloat(event.target)) return;
+        if (!this.isSheet()) this.closeFacets();
+        if (this.drawer && !this.drawer.classList.contains('fl-toolbar__drawer--inline')) {
+          this.drawer.removeAttribute('open');
+        }
+      }
+
+      handleKeydown(event) {
+        if (event.key === 'Tab' && this.isSheet() && this.drawer.open) {
+          const sheet = this.drawer.querySelector('.fl-toolbar__facets');
+          const focusable = sheet
+            ? Array.from(sheet.querySelectorAll('summary, button:not([disabled]), input:not([disabled]), select, a[href]')).filter((el) => el.offsetParent !== null)
+            : [];
+          if (focusable.length) {
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+              event.preventDefault();
+              last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+              event.preventDefault();
+              first.focus();
+            }
+          }
+          return;
+        }
+        if (event.key !== 'Escape') return;
+        // In the phone sheet (a modal dialog) Escape closes the sheet itself,
+        // whatever groups are unfolded inside it.
+        const openFacet = this.isSheet() ? null : this.facets.find((facet) => facet.open);
+        if (openFacet) {
+          openFacet.open = false;
+          const summary = openFacet.querySelector('summary');
+          if (summary) summary.focus();
+          return;
+        }
+        if (this.drawer && this.drawer.open && !this.drawer.classList.contains('fl-toolbar__drawer--inline')) {
+          this.closeSheet();
+        }
+      }
+
+      handleDocKeydown(event) {
+        // Inside the toolbar, handleKeydown already answers.
+        if (event.key !== 'Escape' || this.contains(event.target)) return;
+        if (!this.isSheet() || !this.drawer.open) return;
+        // A modal dialog opened over the sheet takes this Escape for itself.
+        if (this.modalDialogs().length) return;
+        this.closeSheet();
+      }
+
+      // The modal <dialog> elements open outside the toolbar: only those sit in
+      // the top layer; a non-modal one (a third-party banner) is left alone.
+      modalDialogs() {
+        return Array.from(document.querySelectorAll('dialog[open]')).filter((dialog) => {
+          if (this.contains(dialog) || typeof dialog.close !== 'function') return false;
+          try {
+            return dialog.matches(':modal');
+          } catch {
+            return true;
+          }
+        });
+      }
+
+      closeFacets() {
+        this.facets.forEach((facet) => {
+          facet.open = false;
+        });
+      }
+    }
+
+    if (!customElements.get('fl-collection-filters')) {
+      customElements.define('fl-collection-filters', FlCollectionFilters);
+    }
+  }
+{% endjavascript %}

@@ -1,0 +1,1773 @@
+/** Critical CSS for FLYER. Included on every page. */
+
+/* --- Reset --- */
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+/* Completes the sticky-footer pattern: without this the footer floats up on
+   short pages instead of sitting at the bottom of the viewport. */
+main {
+  flex: 1 0 auto;
+  min-width: 0;
+}
+
+/* --- Global tokens (the setting-driven ones are in snippets/css-variables.liquid) --- */
+:root {
+  /* The theme draws its own light and dark schemes: the browser must not
+     darken it again (Chrome Android auto dark, Samsung Internet night mode). */
+  color-scheme: only light;
+
+  /* Offset used by sticky columns so they clear the sticky header.
+     Overridden by the header section when sticky mode is on. */
+  --sticky-offset: 24px;
+
+  /* Type scale of secondary text, relative to the parent's size (em): each
+     step follows Typography > Body scale and the visitor's own text size.
+     11, 12, 13, 14, 15, 17, 18 and 20 px on a 16 px parent. */
+  --font-size-3xs: 0.6875em;
+  --font-size-2xs: 0.75em;
+  --font-size-xs: 0.8125em;
+  --font-size-sm: 0.875em;
+  --font-size-md: 0.9375em;
+  --font-size-lg: 1.0625em;
+  --font-size-xl: 1.125em;
+  --font-size-2xl: 1.25em;
+
+  /* Relative to the root (rem), not to the element they sit in: count
+     badges on icon buttons (10 px), and small text that keeps the same size
+     wherever it is placed (14 px: controls inside a field, filter counts,
+     the pickup note). */
+  --font-size-badge: 0.625rem;
+  --font-size-root-sm: 0.875rem;
+
+  /* Stacking order, from a control raised over its neighbours to the
+     full-screen filter sheet on phones. */
+  --z-index-raised: 1;
+  --z-index-controls: 2;
+  --z-index-dropdown: 5;
+  --z-index-popover: 30;
+  --z-index-facets: 40;
+  --z-index-header: 50;
+  --z-index-overlay: 60;
+  --z-index-drawer: 70;
+  --z-index-skip-link: 100;
+  --z-index-sheet: 1000;
+}
+
+/* Locking the page under a drawer or a dialog keeps the scrollbar's place, so
+   the content does not shift sideways. The gutter is kept only while locked:
+   reserved all the time, it would take the room of a hidden scrollbar from
+   every page. */
+html:has(dialog[data-scroll-lock][open], details[data-scroll-lock][open]) {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+img,
+picture,
+video,
+canvas,
+svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* Embeds (a video pasted into a page, an article or a product description):
+   only the width is capped. `height: auto` would override the element's own
+   height attribute and collapse the frame to 150px. */
+iframe {
+  max-width: 100%;
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+}
+/* Phones: never under 16px in a field, whatever the base font size setting
+   (it goes down to 14px): below that, Safari on iOS zooms the page on focus. */
+@media (width <= 749px) {
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
+
+p {
+  text-wrap: pretty;
+}
+
+p:empty {
+  display: none;
+}
+
+:is(p, h1, h2, h3, h4, h5, h6):first-child,
+:empty:first-child + :where(p, h1, h2, h3, h4, h5, h6) {
+  margin-block-start: 0;
+}
+
+:is(p, h1, h2, h3, h4, h5, h6):last-child,
+:where(p, h1, h2, h3, h4, h5, h6) + :has(+ :empty:last-child) {
+  margin-block-end: 0;
+}
+
+/* --- Base --- */
+body {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  min-height: 100svh;
+  /* Long words (a product name, an e-mail address) break only when they
+     would overflow their line. `anywhere`, which also lets a word break to
+     shrink its box, is kept for sized containers such as the rich text. */
+  overflow-wrap: break-word;
+  font-family: var(--font-body-family);
+  font-style: var(--font-body-style);
+  font-weight: var(--font-body-weight);
+  /* Typography > Body scale */
+  font-size: calc(var(--font-size-base) * var(--body-scale, 1));
+  line-height: 1.6;
+  /* --gradient-bg resolves to the scheme's plain background when no gradient
+     is set, so the page ground always matches the default scheme. */
+  background: var(--gradient-bg, var(--color-bg));
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-heading-family);
+  font-style: var(--font-heading-style);
+  font-weight: var(--font-heading-weight);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  /* Typography > Heading capitalisation */
+  text-transform: var(--heading-case, none);
+}
+
+h1 {
+  font-size: calc(var(--font-size-base) * var(--heading-scale) * var(--heading-scale) * var(--heading-scale));
+}
+h2 {
+  font-size: calc(var(--font-size-base) * var(--heading-scale) * var(--heading-scale));
+}
+h3 {
+  font-size: calc(var(--font-size-base) * var(--heading-scale));
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+/* The hidden attribute always wins: see the utilities layer at the end of
+   this file. */
+
+/* 3px, offset 2px: the ring stays at least as large as a 2px band round the
+   control (WCAG 2.4.13) even where a rounded corner, a neighbour or the edge
+   of a scrolling box hides part of it. */
+:focus-visible {
+  outline: 3px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--color-ink);
+  color: var(--color-bg);
+}
+
+/* --- Accessibility utilities --- */
+/* position: absolute is set in the utilities layer at the end of this file. */
+.visually-hidden {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: var(--z-index-skip-link);
+  padding: 12px 16px;
+  background: var(--color-ink);
+  color: var(--color-bg);
+  border-radius: var(--radius-btn);
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+/* The skip link shows over the announcement bar, which can be dark: a
+   two-tone ring (background colour against the link, then ink) always has
+   one band that stands out (WCAG technique C40). The outline turns
+   transparent, so high contrast mode still draws it. */
+.skip-link:focus-visible {
+  transform: none;
+  outline-color: transparent;
+  box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 5px var(--color-ink);
+}
+
+/* Reduced motion for every element: in the utilities layer at the end of
+   this file. */
+
+/* Hover states that move or zoom: none on a touch screen, where a tap would
+   leave the card lifted or zoomed, and none under reduced motion, where the
+   step would still jump. Here, after the section styles, so these win. */
+@media (hover: none), (prefers-reduced-motion: reduce) {
+  @media (hover: hover) {
+    .fl-card--lift:hover,
+    .fl-collections__link:hover .fl-collections__media :where(img),
+    .fl-blog__item:hover .fl-blog__media :where(img),
+    .fl-collage__tile--link:hover .fl-collage__img,
+    .fl-collage__play:hover .fl-collage__play-icon,
+    .fl-collist__card:hover .fl-collist__img,
+    .fl-featblog__card:hover .fl-featblog__img,
+    .fl-lookbook__item:hover .fl-lookbook__img {
+      transform: none;
+    }
+  }
+  @media (hover: hover) {
+    .fl-video__poster:hover .fl-video__play {
+      transform: translate(-50%, -50%);
+    }
+  }
+}
+
+/* --- Buttons --- */
+.fl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 24px;
+  min-height: 44px;
+  /* A one-word label ("OK", "Go") still makes a button wide enough to hit. */
+  min-width: 90px;
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  /* The scheme's primary_button_border role is the button colour, not the ink.
+     Buttons > Border opacity fades it via the scheme's accent triplet. */
+  border: var(--btn-border-width, 1px) solid
+    rgba(var(--color-accent-rgb), var(--btn-border-opacity, 1));
+  border-radius: var(--radius-btn);
+  box-shadow: var(--btn-shadow);
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+/* Press feedback: sinks one pixel the instant it is pressed. */
+.fl-btn:active {
+  transition: none;
+  transform: translateY(1px);
+}
+@media (hover: hover) {
+  .fl-btn:hover {
+    opacity: 0.85;
+  }
+}
+/* Disabled ("Sold out"): muted ink on the surface colour instead of an
+   opacity that dropped the label to 1.7:1. */
+.fl-btn:disabled,
+.fl-btn[aria-disabled='true'] {
+  color: var(--color-muted);
+  background: var(--color-surface);
+  border-color: var(--color-line);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+}
+.fl-btn--secondary {
+  color: var(--color-outline-label, var(--color-ink));
+  background: transparent;
+  border-color: rgba(
+    var(--color-outline-label-rgb, var(--color-ink-rgb)),
+    var(--btn-border-opacity, 1)
+  );
+}
+@media (hover: hover) {
+  .fl-btn--secondary:hover {
+    opacity: 1;
+    background: var(--color-surface);
+  }
+}
+
+/* Shopify's dynamic checkout button ("Buy it now", unbranded) ships white on
+   Shopify blue: 3.59:1, under WCAG AA. Dressed as the secondary button so it
+   follows the colour scheme and stays above 4.5:1. Two classes beat
+   Shopify's single-class base rule. Its hover rule (0,3,0) is matched in the
+   product and featured product sections, whose sheet comes after Shopify's.
+   Branded wallets (Shop Pay, PayPal…) keep their own colours, as Shopify
+   requires. */
+.shopify-payment-button .shopify-payment-button__button--unbranded {
+  min-height: 44px;
+  padding: 12px 24px;
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--color-outline-label, var(--color-ink));
+  background-color: transparent;
+  border: var(--btn-border-width, 1px) solid
+    rgba(var(--color-outline-label-rgb, var(--color-ink-rgb)), var(--btn-border-opacity, 1));
+  border-radius: var(--radius-btn);
+  box-shadow: var(--btn-shadow);
+  transition: background-color 0.15s ease;
+}
+.shopify-payment-button .shopify-payment-button__button--unbranded:focus-visible {
+  color: var(--color-outline-label, var(--color-ink));
+  background-color: var(--color-surface);
+}
+
+.shopify-payment-button .shopify-payment-button__more-options {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* --- Forms --- */
+.fl-input,
+.fl-select,
+.fl-textarea {
+  width: 100%;
+  padding: 12px 16px;
+  min-height: 44px;
+  color: var(--color-ink);
+  background: var(--color-bg);
+  border: var(--input-border-width, 1px) solid
+    rgba(var(--color-ink-rgb), var(--input-border-opacity, 0.55));
+  border-radius: var(--radius-input);
+  box-shadow: var(--input-shadow);
+}
+/* Placeholders in the muted text colour: the browsers' own grey (#757575)
+   falls under 4.5:1 on a tinted field, such as the search page's. */
+::placeholder {
+  color: var(--color-muted);
+  opacity: 1;
+}
+/* Fields keep the theme's focus ring (3px, offset 2px, set on :focus-visible
+   above): only the border colour is reinforced here. A thinner, flush ring was
+   hard to see against the field's own border.
+   The field is raised while focused because the joined rows (newsletter in the
+   footer and in its section) put a button flush against it, which would paint
+   over the ring on that side. */
+.fl-input:focus-visible,
+.fl-select:focus-visible,
+.fl-textarea:focus-visible {
+  position: relative;
+  z-index: var(--z-index-raised);
+  border-color: var(--color-ink);
+}
+.fl-label {
+  display: block;
+  /* A label is a click target for its field: 24px tall at least (WCAG 2.5.8). */
+  min-height: 24px;
+  margin-bottom: 8px;
+  font-size: var(--font-size-sm);
+  color: var(--color-muted);
+}
+/* The label of a narrow field (quantity) is as wide as its words: at the full
+   width of the column, a 24px band larger than the 56 x 48 field became the
+   field's target (342 x 24 at 390 px, under the 44 and 48px targets). */
+.fl-label--fit {
+  width: fit-content;
+}
+.fl-field {
+  margin-bottom: 20px;
+}
+/* Country / language form (snippets/localization-form.liquid): the select and
+   its Update button lay out as direct children of the form's flex or grid. */
+.fl-localization {
+  display: contents;
+}
+.fl-form-status {
+  padding: 12px 16px;
+  margin-bottom: 20px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-input);
+  background: var(--color-surface);
+}
+.fl-form-status--error {
+  border-color: currentcolor;
+}
+/* Form errors (contact, customer, comment and password forms): the summary
+   takes focus on load and links to each field; each invalid field carries
+   aria-invalid and points to its own message with aria-describedby. */
+.fl-form-status--error:focus {
+  outline-offset: 2px;
+}
+.fl-form-status__list {
+  margin: 8px 0 0;
+  padding-left: 1.2em;
+}
+.fl-form-status__list:first-child {
+  margin-top: 0;
+}
+.fl-form-status__list li + li {
+  margin-top: 8px;
+}
+/* Each link is the shortest way back to the field in error, so it gets a
+   target of its own instead of leaning on the "inline" exception: 44px tall
+   (WCAG 2.5.5), 19px of text plus 12px above and below. The 8px between two
+   list items keeps the two targets apart. */
+.fl-form-status__list a {
+  display: inline-block;
+  min-height: 44px;
+  padding-block: 12px;
+  color: inherit;
+}
+.fl-field__error {
+  margin: 8px 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink);
+}
+.fl-label__req {
+  margin-left: 4px;
+}
+.fl-form-note {
+  margin: 0 0 20px;
+  font-size: var(--font-size-sm);
+  color: var(--color-muted);
+}
+/* Shopify returns field names in lower case ("email is invalid"): the first
+   letter of each message is raised in CSS, so the text itself is shown as
+   Shopify wrote it (| capitalize would also lower-case "TVA" or "iPhone"). */
+.fl-form-status__list li::first-letter,
+.fl-form-status__line::first-letter,
+.fl-field__error::first-letter {
+  text-transform: uppercase;
+}
+.fl-form-status__line {
+  margin: 0;
+}
+.fl-form-status__line + .fl-form-status__line {
+  margin-top: 8px;
+}
+/* Short notice under a form: who uses the data and why, with the privacy
+   policy link (newsletter, contact, account, comments). */
+/* 65 characters a line at most, read in one sweep (80 is the limit). */
+.fl-form-consent {
+  max-inline-size: 65ch;
+  margin: 12px 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-muted);
+}
+.fl-form-consent--before {
+  margin: 0 0 16px;
+}
+/* On its own line: an inline link inside the notice had its focus ring drawn
+   over the words beside it. 44px tall, the size of every other target. 8px
+   clear of the words above: the ring is drawn 5px outside the link and the
+   line above ended 4px over it, so the words sat against the ring and took
+   its contrast under 3:1 (2.0.0 measure, footer at 200% zoom). */
+.fl-form-consent a {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 44px;
+  margin-block-start: 8px;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+/* --- Type utilities --- */
+.fl-eyebrow {
+  display: block;
+  margin-bottom: 12px;
+  font-size: var(--font-size-2xs);
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+.fl-section-head {
+  margin-bottom: 32px;
+}
+.fl-section-head--center {
+  text-align: center;
+}
+
+/* --- Shared primitives driven by theme settings --- */
+
+/* Media > border / radius / shadow */
+.fl-media {
+  overflow: hidden;
+  background: var(--color-surface);
+  border: var(--media-border-width, 0) solid
+    rgba(var(--color-ink-rgb), var(--media-border-opacity, 0.1));
+  border-radius: var(--media-radius, 8px);
+  box-shadow: var(--media-shadow);
+}
+
+/* A player that fills a clipping media frame takes the focus itself (video
+   controls, a 3D model, an embed): its ring is drawn inside it. */
+.fl-media :is(video, iframe, model-viewer):focus-visible {
+  outline-offset: -4px;
+}
+
+/* Content containers > border / radius / shadow */
+.fl-box {
+  border: var(--box-border-width, 0) solid
+    rgba(var(--color-ink-rgb), var(--box-border-opacity, 0));
+  border-radius: var(--box-radius, 8px);
+  box-shadow: var(--box-shadow);
+}
+
+/* Popups > border / radius / shadow */
+.fl-popup {
+  /* Same value the scheme class paints, so a scheme gradient survives this
+     later, equal-specificity declaration (plain colour when no gradient). */
+  background: var(--gradient-bg, var(--color-bg));
+  border: var(--popup-border-width, 1px) solid
+    rgba(var(--color-ink-rgb), var(--popup-border-opacity, 0.1));
+  border-radius: var(--popup-radius, 8px);
+  box-shadow: var(--popup-shadow);
+}
+
+/* Drawers > border / shadow */
+.fl-drawer {
+  background: var(--gradient-bg, var(--color-bg));
+  border-inline-start: var(--drawer-border-width, 1px) solid
+    rgba(var(--color-ink-rgb), var(--drawer-border-opacity, 0.1));
+  box-shadow: var(--drawer-shadow);
+}
+
+/* Animations > Reveal sections on scroll. The section is only hidden once JS
+   has confirmed it can reveal it again, so no-JS visitors always see content. */
+.fl-reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+.fl-reveal.is-revealed {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Pagination — shared by collection, search, blog and quick order list.
+   Lives here because {% stylesheet %} blocks are concatenated into one file
+   with no scoping: four sections each defining .fl-pagination meant the last
+   one compiled silently restyled the other three. */
+.fl-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 48px;
+}
+.fl-pagination__item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--color-muted);
+  text-decoration: none;
+  border-radius: var(--radius-btn);
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+@media (hover: hover) {
+  .fl-pagination__item:hover {
+    color: var(--color-ink);
+    background: var(--color-surface);
+  }
+}
+.fl-pagination__item--current {
+  color: var(--color-ink);
+  border: 1px solid var(--color-ink);
+}
+.fl-pagination__item--label {
+  padding: 0 16px;
+}
+.fl-pagination__gap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 44px;
+  color: var(--color-muted);
+}
+
+/* --- Rich text rendered from Liquid (article.content, page.content) --- */
+/* Everything the merchant can paste in stays inside the column: the width of
+   an embed or an image is capped, and nothing is wider than the text. */
+.fl-rte {
+  overflow-wrap: anywhere;
+}
+
+/* Headings and the titles of cards: a word longer than the line (a long
+   product name, a pasted reference) breaks inside its box instead of
+   widening the page, also in a flex or grid row whose items shrink to their
+   content. */
+:is(h1, h2, h3, h4, h5, h6) {
+  overflow-wrap: anywhere;
+}
+
+.fl-rte :is(img, video, iframe, table) {
+  max-width: 100%;
+}
+
+.fl-rte > * + * {
+  margin-top: 1.2em;
+}
+
+.fl-rte h2,
+.fl-rte h3,
+.fl-rte h4 {
+  margin-top: 1.8em;
+}
+
+.fl-rte ul,
+.fl-rte ol {
+  padding-left: 1.4em;
+}
+
+.fl-rte li + li {
+  margin-top: 0.4em;
+}
+
+.fl-rte blockquote {
+  margin-inline: 0;
+  padding-left: 20px;
+  border-left: 2px solid var(--color-line);
+  color: var(--color-muted);
+}
+
+.fl-rte img {
+  width: 100%;
+  border-radius: var(--radius-card);
+}
+
+.fl-rte a {
+  text-decoration: underline;
+}
+
+/* A table typed into a page or an article has no width of its own to respect:
+   it stays inside the text column and scrolls there, instead of widening the
+   whole page. The cells break their words first, so it only scrolls when the
+   content really cannot fit.
+   Without JavaScript the table scrolls on its own; snippets/rte-tables.liquid
+   moves that scrolling to a wrapper it can make focusable, because a region
+   that scrolls must be reachable with a keyboard (WCAG 2.1.1). The wrapper
+   carries the role, never the table, whose own semantics must survive. */
+.fl-rte table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.fl-rte__table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.fl-rte__table-scroll > table {
+  display: table;
+  width: max-content;
+  max-width: none;
+  overflow-x: visible;
+}
+
+/* The focus ring of the scrollable region is drawn inside it: at the width of
+   the text column, a ring offset outside would be clipped by the page. */
+.fl-rte__table-scroll:focus-visible {
+  outline-offset: -3px;
+}
+
+.fl-rte :is(th, td) {
+  padding: 12px;
+  border: 1px solid var(--color-line);
+  text-align: left;
+}
+
+/* --- Badges --- */
+.fl-badge {
+  display: inline-block;
+  max-inline-size: 100%;
+  padding: 4px 12px;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-2xs);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  border-radius: var(--badge-radius, 40px);
+  /* Deliberately the scheme's plain colour, not --gradient-bg: a gradient
+     squeezed into a chip this small reads as noise and hurts legibility. */
+  background: var(--color-bg);
+  color: var(--color-ink);
+}
+
+/* --- Product card (markup in snippets/product-card.liquid) --- */
+.fl-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  /* Fill the grid row so the quick-add button sits on the same baseline across
+     a row, whatever the title length. */
+  height: 100%;
+  text-align: var(--card-text-align, left);
+  border: var(--card-border-width, 0) solid
+    rgba(var(--color-ink-rgb), var(--card-border-opacity, 0.1));
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+/* "Card" style wraps the whole tile in the card colour scheme. */
+.fl-card--boxed {
+  padding: var(--card-image-padding, 0);
+  background: var(--gradient-bg, var(--color-bg));
+}
+
+/* Theme setting: Animations > Hover effect */
+@media (hover: hover) {
+  .fl-card--lift:hover {
+    transform: translateY(-4px);
+  }
+}
+
+/* The view element of a card covers its picture, so it counts as seen once
+   half of the picture is on screen. */
+.fl-card__view {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.fl-card__media {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+.fl-card__media img,
+.fl-card__placeholder {
+  width: 100%;
+  aspect-ratio: var(--card-ratio);
+  object-fit: cover;
+  transition: transform 0.4s ease;
+}
+
+/* Shopify's placeholder SVGs inherit `fill`, which defaults to solid black. */
+.fl-card__placeholder {
+  fill: var(--color-muted);
+  opacity: 0.35;
+}
+/* Theme setting: Animations > Hover effect (second image). The alternate view
+   sits over the first and appears flat, without a fade, like turning a page.
+   Its <picture> wrapper generates no box of its own, so it adds no height. */
+.fl-card__media picture {
+  display: contents;
+}
+.fl-card__media .fl-card__img--alt {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  transition: none;
+}
+.fl-card--flip:focus-within .fl-card__img--alt {
+  opacity: 1;
+}
+
+/* A tap is not a hover: the second view only follows a real pointer. It
+   turns after 150 ms, so a pointer crossing the grid does not flip every card
+   on its way; leaving the card (and keyboard focus) turns it back at once. */
+@media (hover: hover) {
+  .fl-card--flip:hover .fl-card__img--alt {
+    opacity: 1;
+    transition: opacity 0s 150ms;
+  }
+}
+/* Corner comes from the Badges theme setting; the four rules below are toggled
+   by the position class written on the card. */
+/* The badges wrap before the wishlist button (48px and its 8px gap at the
+   top right) instead of running under it when a translation is longer. */
+.fl-card__badges {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-inline-size: calc(100% - 20px - 56px);
+}
+.fl-card__badges--top-right {
+  top: 10px;
+  right: 10px;
+  left: auto;
+}
+/* At the top right the wishlist button holds the corner: the badges start
+   under it. After the rule above, which it overrides. */
+.fl-card__media:has(.fl-wishlist-btn--card) .fl-card__badges--top-right {
+  top: calc(10px + 48px + 8px);
+}
+.fl-card__badges--bottom-left {
+  top: auto;
+  bottom: 10px;
+  left: 10px;
+}
+.fl-card__badges--bottom-right {
+  top: auto;
+  right: 10px;
+  bottom: 10px;
+  left: auto;
+}
+.fl-card__link {
+  /* A 44px target on its own (WCAG 2.5.5), the title centred in it: 26px
+     tall before (19px of text and 4px above and below), under 44 x 44 for a
+     keyboard user. A box taller than the text rather than padding taken back
+     by a negative margin, so the focus ring stays clear of the vendor and the
+     price beside it. */
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+.fl-card__link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.fl-card__title {
+  font-size: inherit;
+  font-weight: 500;
+}
+.fl-card__vendor {
+  font-size: var(--font-size-xs);
+  color: var(--color-muted);
+}
+/* Swatches under the price: every one is shown, on as many lines as it
+   takes (nothing hidden in a row that only a swipe would reveal). */
+.fl-card__swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.fl-card__swatch {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  overflow: hidden;
+  border: 1px solid var(--color-control-border);
+  border-radius: 50%;
+  forced-color-adjust: none;
+}
+.fl-card__swatch-img,
+.fl-card__swatch-color {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  forced-color-adjust: none;
+}
+.fl-card__swatch.is-unavailable {
+  position: relative;
+  border-style: dashed;
+  opacity: 0.55;
+}
+/* Sold out: struck through, not only paler. */
+.fl-card__swatch.is-unavailable::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -2px;
+  right: -2px;
+  height: 1px;
+  background: var(--color-ink);
+  transform: rotate(-45deg);
+}
+.fl-card__info {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 4px;
+}
+.fl-card__quick {
+  position: relative;
+  z-index: var(--z-index-raised);
+  /* Pushed to the bottom of the card so buttons line up across a row. */
+  margin-top: auto;
+  padding-top: 12px;
+  /* One column, full width: the quick-add markup is a <form> for single-variant
+     products and an <a> for multi-variant ones. Left inline, the first stacked
+     and the second sat beside Quick view, so two cards in the same row ended
+     with different button layouts and baselines. */
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  /* 8 px between Quick add and Quick view: two actions, two targets. */
+  gap: 8px;
+  align-self: stretch;
+}
+.fl-card__quick > .fl-quick,
+.fl-card__quick .fl-btn {
+  width: 100%;
+}
+.fl-card__quick .fl-btn {
+  padding-inline: 12px;
+  font-size: var(--font-size-md);
+}
+
+/* Quick view is a secondary affordance: a text control under the buy button,
+   not a second box of the same weight. Target stays 44px high. */
+.fl-card__qv {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  min-height: 44px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: var(--font-size-xs);
+  color: var(--color-muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  transition: color 0.2s ease;
+}
+@media (hover: hover) {
+  .fl-card__qv:hover {
+    color: var(--color-ink);
+  }
+}
+
+/* --- Price (markup in snippets/price.liquid) --- */
+.fl-price {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+}
+.fl-price__compare {
+  color: var(--color-muted);
+  text-decoration: line-through;
+}
+.fl-price--sale .fl-price__current {
+  font-weight: 600;
+}
+.fl-price__unit {
+  font-size: var(--font-size-xs);
+  color: var(--color-muted);
+}
+
+/* --- Grid helper for product listings --- */
+.fl-product-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--grid-cols, 4), minmax(0, 1fr));
+  gap: var(--grid-gap-y, 28px) var(--grid-gap-x, 20px);
+}
+@media (width <= 989px) {
+  .fl-product-grid {
+    grid-template-columns: repeat(var(--grid-cols-tablet, 3), minmax(0, 1fr));
+  }
+}
+@media (width <= 749px) {
+  .fl-product-grid {
+    grid-template-columns: repeat(var(--grid-cols-mobile, 2), minmax(0, 1fr));
+    gap: 24px 12px;
+  }
+}
+
+/* --- Section layout grid (full-width | constrained) --- */
+.shopify-section {
+  --content-width: min(
+    calc(var(--page-width) - var(--page-margin) * 2),
+    calc(100% - var(--page-margin) * 2)
+  );
+  --content-margin: minmax(var(--page-margin), 1fr);
+  --content-grid: var(--content-margin) var(--content-width) var(--content-margin);
+
+  /* Required to make <img> elements work as background images */
+  position: relative;
+  grid-template-columns: var(--content-grid);
+  display: grid;
+  width: 100%;
+}
+
+.shopify-section > * {
+  grid-column: 2;
+}
+
+/* Layout > Space between sections. Main-template sections carry their own
+   padding, so this setting only adds separation and is safe to leave at 0. */
+main > .shopify-section + .shopify-section {
+  margin-top: var(--section-spacing, 0);
+}
+
+.shopify-section > .full-width {
+  grid-column: 1 / -1;
+}
+
+/* --- Overlay primitives (drawers, dialogs) --- */
+/* The browser gives <dialog> its own black text (CanvasText), whatever the
+   colour scheme: on a dark scheme the menu drawer's store name was black on
+   black. Dialogs take the scheme's ink like the rest of the page. */
+dialog {
+  color: var(--color-ink);
+}
+
+.fl-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-index-overlay);
+  background: rgb(0 0 0 / 40%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+.fl-overlay.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* --- Wishlist (markup in snippets/wishlist-button.liquid, JS in assets/wishlist.js) --- */
+.fl-wishlist-btn {
+  position: relative;
+  z-index: var(--z-index-raised);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-btn);
+  background: none;
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+@media (hover: hover) {
+  .fl-wishlist-btn:hover {
+    background: var(--color-surface);
+  }
+}
+/* The heart is the button's ::before, painted in the text colour through a
+   mask of the heart path: outline, then filled once the product is in the
+   wishlist. No svg element of its own: on a collection page of 50 cards the
+   two elements per heart came to 100 of the page's 1400. The colour is a
+   border as thick as half the box, not a background: high contrast mode
+   replaces a background with the page colour (the heart vanished) but draws
+   a border in the text colour, so the heart stays without overriding the
+   colours the visitor chose. */
+.fl-wishlist-btn::before {
+  content: '';
+  display: block;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border: 10px solid currentcolor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 17s-6.5-4.1-6.5-8.6A3.4 3.4 0 0 1 10 6.3a3.4 3.4 0 0 1 6.5 2.1C16.5 12.9 10 17 10 17Z' fill='none' stroke='%23000' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") center / 20px 20px no-repeat;
+}
+.fl-wishlist-btn[aria-pressed='true']::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 17s-6.5-4.1-6.5-8.6A3.4 3.4 0 0 1 10 6.3a3.4 3.4 0 0 1 6.5 2.1C16.5 12.9 10 17 10 17Z' fill='%23000' stroke='%23000' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+/* On cards: top-right corner of the image, above the card's stretched link.
+   10px in, so the light band of the focus ring below (3px outside the disc)
+   stays inside the picture (at 6px the photo's edge clipped it on the
+   right). */
+.fl-wishlist-btn--card {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: var(--color-bg);
+  border-radius: 999px;
+}
+@media (hover: hover) {
+  .fl-wishlist-btn--card:hover {
+    background: var(--color-bg);
+    opacity: 0.85;
+  }
+}
+/* On a photo a one-colour ring can vanish (dark ring on a dark picture, light
+   halo on a light one): a two-tone ring (WCAG technique C40). The ink band is
+   drawn inside the button's own light disc, so it always changes light to
+   ink, whatever the picture; the light band outside keeps it apart from the
+   photo. Outside the disc, an ink band met a photo that turns from black to
+   light within its 3px (2.0.0 measure: 1.56:1 at the bottom of the heart on
+   one picture). The outline turns transparent, so high contrast mode still
+   draws it. */
+.fl-wishlist-btn--card:focus-visible {
+  outline-color: transparent;
+  box-shadow: inset 0 0 0 3px var(--color-ink), 0 0 0 3px var(--color-bg);
+}
+/* On the product page: heart beside the h1. */
+.fl-wishlist-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.fl-wishlist-row > .fl-product__title {
+  min-width: 0;
+}
+.fl-wishlist-btn--title {
+  flex: 0 0 auto;
+}
+/* Header badge (mirrors the cart count; hidden attribute when 0). */
+.fl-wishlist-count {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-badge);
+  font-weight: 600;
+  line-height: 1;
+  border-radius: 999px;
+}
+.fl-wishlist-count[hidden] {
+  display: none;
+}
+
+/* --- Quick view (dialog in snippets/quick-view-dialog.liquid, content in sections/quick-view.liquid) --- */
+.fl-qv-dialog {
+  width: min(880px, calc(100vw - 32px));
+  max-width: min(880px, calc(100vw - 32px));
+  max-height: 90vh;
+  max-height: 90dvh;
+  /* The global `* { margin: 0 }` reset beat the UA's `margin: auto`, so the
+     dialog sat in the top-left corner instead of the middle of the screen. */
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+}
+/* The dialog itself must not scroll: the close button is absolutely positioned
+   inside it, so when the dialog was the scroll container the button scrolled
+   out of sight — off screen from the very first paint on a landscape phone.
+   The body scrolls instead, and the button stays pinned.
+   `display` is set on [open] only: a bare `display: flex` would defeat the UA
+   rule that hides a closed dialog. */
+.fl-qv-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.fl-qv-dialog__body {
+  flex: 1 1 auto;
+  min-height: 160px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.fl-qv-dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+.fl-qv-dialog__close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: var(--z-index-raised);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-btn);
+  background: var(--color-bg);
+  color: var(--color-ink);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .fl-qv-dialog__close:hover {
+    background: var(--color-surface);
+  }
+}
+.fl-qv-dialog__loading {
+  padding: 48px 24px;
+  color: var(--color-muted);
+}
+.fl-qv {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 32px;
+  padding: 24px;
+}
+.fl-qv__gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  align-self: start;
+}
+.fl-qv__media {
+  min-width: 0;
+  align-self: start;
+}
+.fl-qv__thumbs {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fl-qv__thumb {
+  display: block;
+  width: 56px;
+  padding: 0;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-btn);
+  cursor: pointer;
+}
+.fl-qv__thumb[aria-pressed='true'] {
+  border-color: var(--color-ink);
+}
+.fl-qv__thumb-img {
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--card-ratio);
+  object-fit: cover;
+  border-radius: var(--radius-btn);
+}
+.fl-qv__option {
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+.fl-qv__values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fl-qv__value {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-btn);
+  cursor: pointer;
+}
+.fl-qv__value.is-unavailable {
+  color: var(--color-muted);
+  text-decoration: line-through;
+}
+.fl-qv__radio:checked + .fl-qv__value {
+  color: var(--color-bg);
+  background: var(--color-ink);
+  border-color: var(--color-ink);
+  outline: 2px solid transparent;
+}
+.fl-qv__radio:focus-visible + .fl-qv__value {
+  outline: 3px solid var(--color-ink);
+  outline-offset: 2px;
+}
+.fl-qv__swatch {
+  width: 18px;
+  height: 18px;
+  overflow: hidden;
+  border: 1px solid var(--color-control-border);
+  border-radius: 50%;
+  /* The colour is the information: forced colours must not repaint it. */
+  forced-color-adjust: none;
+}
+.fl-qv__swatch-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fl-qv__media img,
+.fl-qv__placeholder {
+  width: 100%;
+  aspect-ratio: var(--card-ratio);
+  object-fit: cover;
+}
+.fl-qv__placeholder {
+  fill: var(--color-muted);
+  opacity: 0.35;
+}
+.fl-qv__info {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding-right: 40px;
+}
+.fl-qv__vendor {
+  font-size: var(--font-size-xs);
+  color: var(--color-muted);
+}
+.fl-qv__title {
+  font-size: calc(var(--font-size-base) * var(--heading-scale));
+}
+.fl-qv__title a {
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .fl-qv__title a:hover {
+    text-decoration: underline;
+  }
+}
+.fl-qv__desc {
+  color: var(--color-muted);
+}
+.fl-qv__form {
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
+}
+.fl-qv__form .fl-field {
+  margin-bottom: 16px;
+}
+.fl-qv__qty {
+  width: 6rem;
+}
+.fl-qv__submit {
+  width: 100%;
+}
+/* Why a choice could not be checked; empty (no height) until then. */
+.fl-qv__status {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+.fl-qv__status:not(:empty) {
+  margin-block-start: 8px;
+}
+.fl-qv__details {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+@media (width <= 749px) {
+  .fl-qv {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    padding: 16px;
+  }
+  .fl-qv__info {
+    padding-right: 0;
+  }
+}
+
+/* --- Section numbering (theme setting Layout > Number section headings) ---
+   One counter per page, in DOM order; E5 stamp on load. */
+.fl-numbered main {
+  counter-reset: fl-section;
+}
+.fl-numbered main .fl-section-head,
+.fl-numbered main .fl-featured__head {
+  counter-increment: fl-section;
+}
+/* The numbers below are scoped with :where(.fl-numbered main), which adds no
+   specificity: a short selector, and the same order of precedence between
+   these rules as before. */
+:where(.fl-numbered main) .fl-section-head:not(:has(.fl-eyebrow))::before,
+:where(.fl-numbered main) .fl-featured__head::before,
+:where(.fl-numbered main) .fl-section-head .fl-eyebrow::before {
+  content: counter(fl-section, decimal-leading-zero);
+  display: block;
+  margin-bottom: 12px;
+  font-size: var(--font-size-2xs);
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted);
+  animation: fl-stamp 0.26s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+:where(.fl-numbered main) .fl-section-head:not(:has(.fl-eyebrow))::before {
+  /* On a line of its own (the head's children are blocks) but only as wide as
+     the number: a full-width block grew by 18% with the stamp below and
+     pushed the page 7px wider while it played. text-align still places it. */
+  display: inline-block;
+  vertical-align: top;
+}
+:where(.fl-numbered main) .fl-section-head .fl-eyebrow::before {
+  content: counter(fl-section, decimal-leading-zero) " \2014";
+  display: inline;
+  margin: 0 0.75em 0 0;
+  font-size: inherit;
+}
+:where(.fl-numbered main) .fl-featured__head::before {
+  /* The head is a wrapping flex row (title | View all). The number goes first
+     and the empty ::after below fills the rest of its line, so the title
+     starts the next one. A full-width number would grow past the page with
+     its stamp; this one stays as wide as its digits. */
+  order: -2;
+  margin-bottom: 4px;
+}
+:where(.fl-numbered main) .fl-featured__head::after {
+  content: '';
+  order: -1;
+  flex-basis: 100%;
+}
+@keyframes fl-stamp {
+  from {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(.fl-numbered main) .fl-section-head::before,
+  :where(.fl-numbered main) .fl-featured__head::before,
+  :where(.fl-numbered main) .fl-section-head .fl-eyebrow::before {
+    animation: none;
+  }
+}
+
+/* --- Editorial product grid: first card spans 2 x 2 (desktop only) --- */
+@media (width >= 750px) {
+  .fl-product-grid--editorial > :first-child {
+    grid-column: span 2;
+    grid-row: span 2;
+  }
+  /* The big card is as tall as two rows: let its image take the extra height
+     instead of leaving a gap between title and buttons. */
+  .fl-product-grid--editorial > :first-child .fl-card__media {
+    flex: 1 1 auto;
+    aspect-ratio: auto;
+    min-height: 0;
+  }
+  .fl-product-grid--editorial > :first-child :where(.fl-card__media img, .fl-card__media svg) {
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+/* Editor-only notice of an empty section (rendered under request.design_mode):
+   it names the cause instead of leaving a blank band in the theme editor. */
+.fl-editor-empty {
+  margin: 0;
+  padding: 24px;
+  border: 1px dashed currentcolor;
+  text-align: center;
+}
+
+/* Form error summary title, and the show / hide password button. */
+.fl-form-status__title {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+.fl-password-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font: inherit;
+  font-size: var(--font-size-root-sm);
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.fl-password-toggle[hidden] {
+  display: none;
+}
+
+/* Touch screens (any coarse pointer) and phone widths: every button, icon
+   button, field, option and action link is at least 48 x 48 px, the size
+   Shopify's guide and Material ask for. A phone-sized window that reports a
+   fine pointer (desktop browser, emulator, stylus) gets them too; a mouse on
+   a wider window keeps the 44 px targets. */
+@media (any-pointer: coarse), (width <= 749px) {
+  .fl-btn,
+  .fl-form-status__list a,
+  .fl-pagination__item,
+  .fl-card__qv,
+  .fl-wishlist-btn,
+  .fl-qv-dialog__close,
+  .fl-qv__value,
+  .fl-qv__details,
+  .fl-password-toggle,
+  .fl-announce__toggle,
+  .fl-article__back a,
+  .fl-article__pagination a,
+  .fl-cart__close,
+  .fl-cart__qty-btn,
+  .fl-cart__qty-input,
+  .fl-cart__remove,
+  .fl-cart__note-toggle,
+  .fl-cart-page__qty-btn,
+  .fl-cart-page__qty-input,
+  .fl-cart-page__remove,
+  .fl-cart-page__continue,
+  .fl-collage__transcript > summary,
+  .fl-toolbar__drawer-toggle,
+  .fl-facet__toggle,
+  .fl-facet__more,
+  .fl-toolbar__sort-apply,
+  .fl-active-filters__pill,
+  .fl-active-filters__clear,
+  .fl-account__pagination a,
+  .fl-featblog__viewall,
+  .fl-featured__viewall,
+  .fl-featprod__value,
+  .fl-featprod__qty-btn,
+  .fl-featprod__qty-input,
+  .fl-featprod__link,
+  .fl-footer__link,
+  .fl-header__logo,
+  .fl-header__link,
+  .fl-header__sublink,
+  .fl-header__icon-btn,
+  .fl-header__account::part(signed-out-avatar),
+  .fl-header__drawer-account,
+  .fl-banner__btn,
+  .fl-multicol__col > .fl-multicol__link,
+  .fl-search__link,
+  .fl-product__value,
+  .fl-qty__btn,
+  .fl-qty__input,
+  .fl-product__back,
+  .fl-breadcrumbs__link,
+  .fl-slideshow__arrow,
+  .fl-slideshow__dot,
+  .fl-slideshow__toggle,
+  .fl-testimonials__nav,
+  .fl-video__transcript > summary,
+  .fl-wishlist__continue,
+  .fl-account__cell > a,
+  .fl-account__back,
+  .fl-account__link,
+  .fl-pickup__summary,
+  .fl-scroll-row__btn,
+  .fl-search__clear,
+  .fl-search__close,
+  .fl-search__submit,
+  .fl-search__viewall,
+  .fl-social__link {
+    min-width: 48px;
+    min-height: 48px;
+  }
+
+  .fl-form-status__list a,
+  .fl-article__back a {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  /* A one-word button keeps its 90 px floor (see .fl-btn). */
+  .fl-btn {
+    min-width: 90px;
+  }
+}
+
+/* Phone widths, whatever the pointer: the main controls of an open panel
+   (close, quantity, remove, add, checkout, search) are 48 x 48 px too, like
+   the header icons. A phone-sized window that reports a fine pointer
+   (desktop browser, emulator, stylus) would otherwise get 44 px. */
+@media (width <= 749px) {
+  .fl-header__drawer .fl-header__icon-btn,
+  .fl-search__close,
+  .fl-search__submit,
+  .fl-cart__close,
+  .fl-cart__qty-btn,
+  .fl-cart__qty-input,
+  .fl-cart__remove,
+  .fl-cart__checkout,
+  .fl-qv-dialog__close,
+  .fl-qv__qty,
+  .fl-qv__submit {
+    min-width: 48px;
+    min-height: 48px;
+  }
+}
+
+/* Forced colours (Windows contrast themes): backgrounds and shadows are
+   dropped, so every control keeps a border, and a chosen option keeps a
+   ring of its own. */
+@media (forced-colors: active) {
+  button,
+  [role='button'],
+  select,
+  textarea,
+  :where(input):not([type='checkbox']):not([type='radio']):not([type='hidden']) {
+    /* The border only has to exist, at least 1 px even when the theme draws
+       none, in a system colour: the thickness setting still applies, its
+       opacity does not (system colours are drawn as they are). */
+    border-block: solid CanvasText;
+    border-inline: solid CanvasText;
+    border-width: max(1px, var(--btn-border-width, 1px));
+  }
+
+  .fl-product__radio:checked + .fl-product__value,
+  .fl-featprod__radio:checked + .fl-featprod__value,
+  .fl-qv__radio:checked + .fl-qv__value {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .fl-search__link.is-active,
+  .fl-search__product.is-active {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* Print: the page's content only, without the header, menus, drawers, footer,
+   videos or action buttons (utilities layer at the end of this file); content
+   waiting for its reveal animation is shown (same place), and cards, figures
+   and cart lines are not cut between two pages. */
+@media print {
+  .fl-card,
+  figure,
+  .fl-cart__item,
+  .fl-cart-page__item,
+  tr {
+    break-inside: avoid;
+  }
+
+  /* Backgrounds are not printed: a button prints as its label inside a
+     border, both in the text colour of its scheme, not as the button's
+     white label on white paper. */
+  .fl-btn {
+    color: var(--color-ink);
+    background: none;
+    border-color: var(--color-ink);
+    box-shadow: none;
+  }
+}
+
+/* Right to left: arrows and chevrons that point "next" or "previous" turn
+   round with the reading direction. */
+[dir='rtl'] .fl-slideshow__arrow svg,
+[dir='rtl'] .fl-scroll-row__btn svg,
+[dir='rtl'] .fl-testimonials__nav svg,
+[dir='rtl'] .fl-pagination__item--label svg,
+[dir='rtl'] .fl-icon-arrow {
+  transform: scaleX(-1);
+}
+
+/* --- Utilities (cascade layer) ---
+   The theme's only !important declarations, each with its reason. In a layer,
+   an !important declaration also wins over an unlayered one, so these keep
+   the last word whatever a component or an app sets. */
+@layer utilities {
+  [hidden] {
+    /* stylelint-disable-next-line declaration-no-important -- the hidden attribute must win over any component class that sets display (.fl-btn is inline-flex) */
+    display: none !important;
+  }
+
+  .visually-hidden {
+    /* stylelint-disable-next-line declaration-no-important -- a positioned component must not bring text meant for screen readers back into the layout */
+    position: absolute !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      /* stylelint-disable-next-line declaration-no-important -- reduced motion stops every animation, the theme's and the apps' */
+      animation-duration: 0.01ms !important;
+      /* stylelint-disable-next-line declaration-no-important -- reduced motion stops every animation, the theme's and the apps' */
+      animation-iteration-count: 1 !important;
+      /* stylelint-disable-next-line declaration-no-important -- reduced motion stops every transition, the theme's and the apps' */
+      transition-duration: 0.01ms !important;
+      /* stylelint-disable-next-line declaration-no-important -- reduced motion turns smooth scrolling off everywhere */
+      scroll-behavior: auto !important;
+    }
+  }
+
+  @media print {
+    .shopify-section-group-header-group,
+    .shopify-section-group-footer-group,
+    .skip-link,
+    dialog,
+    fl-cart-drawer,
+    fl-search,
+    .fl-search__overlay,
+    .fl-load-more,
+    .fl-pagination,
+    video,
+    iframe,
+    .fl-consent-video,
+    .fl-product__buy,
+    .fl-card__quick,
+    .fl-toolbar,
+    .fl-active-filters,
+    .fl-cart-page__checkout,
+    .fl-gallery__zoom,
+    .fl-xr-button {
+      /* stylelint-disable-next-line declaration-no-important -- on paper the page chrome is hidden whatever display a component sets */
+      display: none !important;
+    }
+
+    .fl-reveal {
+      /* stylelint-disable-next-line declaration-no-important -- content still waiting for its reveal animation is printed */
+      opacity: 1 !important;
+      /* stylelint-disable-next-line declaration-no-important -- content still waiting for its reveal animation is printed in place */
+      transform: none !important;
+    }
+  }
+}
+
+/* "Load more" of the collection, search and quick order list sections:
+   shared, so it lives here rather than in one of their stylesheets. */
+.fl-load-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-block-start: 40px;
+}
+.fl-load-more__count {
+  margin: 0;
+  font-size: var(--font-size-root-sm);
+  color: var(--color-muted);
+}
+.fl-load-more__btn[aria-busy='true'] {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+/* Without scripting (the layouts start with html.no-js) the filter's
+   "Show more" button cannot open its list: every value is already shown. */
+.no-js .fl-facet__more {
+  display: none;
+}

@@ -1,0 +1,127 @@
+{% comment %}
+  FLYER — Activate account (templates/customers/activate_account.json).
+{% endcomment %}
+
+{% render 'customer-styles' %}
+
+<div class="fl-account">
+  <div class="fl-account__inner">
+    <div class="fl-account__head">
+      <h1 class="fl-account__title">{{ 'customer.activate_account.activate_title' | t }}</h1>
+      <p class="fl-account__subtext">{{ 'customer.activate_account.subtext' | t }}</p>
+    </div>
+
+    {%- form 'activate_customer_password', class: 'fl-account__form' -%}
+      {%- comment -%}
+        Errors: the summary takes focus on load and links to each field; each
+        invalid field carries aria-invalid and points to its own message.
+        The section is only the main section of customers/activate_account
+        (no preset), so its ids stay fixed.
+      {%- endcomment -%}
+      {%- if form.errors -%}
+        <div id="FlActivateErrors" class="fl-form-status fl-form-status--error" tabindex="-1" data-autofocus>
+          <p class="fl-form-status__title" role="alert">{{ 'general.forms.error_summary' | t }}</p>
+          <ul class="fl-form-status__list">
+            {%- for field in form.errors -%}
+              {%- liquid
+                case field
+                  when 'password'
+                    assign field_target = 'FlActivatePassword'
+                  when 'password_confirmation'
+                    assign field_target = 'FlActivateConfirm'
+                  else
+                    assign field_target = blank
+                endcase
+              -%}
+              <li>
+                {%- if field_target != blank -%}
+                  <a href="#{{ field_target }}">
+                    {{- form.errors.translated_fields[field] }} {{ form.errors.messages[field] -}}
+                  </a>
+                {%- else -%}
+                  {{ form.errors.messages[field] }}
+                {%- endif -%}
+              </li>
+            {%- endfor -%}
+          </ul>
+          {%- if form.errors contains 'password' -%}
+          <p class="fl-form-status__line">{{ 'general.forms.password_format' | t }}</p>
+          {%- endif -%}
+        </div>
+      {%- endif -%}
+
+      <p class="fl-form-note">{{ 'general.forms.required_note' | t }}</p>
+
+      <div class="fl-field">
+        <label class="fl-label" for="FlActivatePassword">
+          {{- 'customer.activate_account.password' | t -}}
+          <span class="fl-label__req" aria-hidden="true">*</span>
+        </label>
+        <input
+          class="fl-input"
+          type="password"
+          name="customer[password]"
+          id="FlActivatePassword"
+          autocomplete="new-password"
+          required
+          aria-required="true"
+          {% if form.errors contains 'password' %}
+            aria-invalid="true"
+            aria-describedby="FlActivatePassword-error"
+          {% endif %}
+        >
+        {% render 'password-toggle', field_id: 'FlActivatePassword' %}
+        {%- if form.errors contains 'password' -%}
+          <p class="fl-field__error" id="FlActivatePassword-error">
+            {{- form.errors.translated_fields.password }} {{ form.errors.messages.password -}}
+          </p>
+        {%- endif -%}
+      </div>
+
+      <div class="fl-field">
+        <label class="fl-label" for="FlActivateConfirm">
+          {{- 'customer.activate_account.password_confirm' | t -}}
+          <span class="fl-label__req" aria-hidden="true">*</span>
+        </label>
+        <input
+          class="fl-input"
+          type="password"
+          name="customer[password_confirmation]"
+          id="FlActivateConfirm"
+          autocomplete="new-password"
+          required
+          aria-required="true"
+          {% if form.errors contains 'password_confirmation' %}
+            aria-invalid="true"
+            aria-describedby="FlActivateConfirm-error"
+          {% endif %}
+        >
+        {% render 'password-toggle', field_id: 'FlActivateConfirm' %}
+        {%- if form.errors contains 'password_confirmation' -%}
+          <p class="fl-field__error" id="FlActivateConfirm-error">
+            {{- form.errors.translated_fields.password_confirmation }} {{ form.errors.messages.password_confirmation -}}
+          </p>
+        {%- endif -%}
+      </div>
+
+      <div class="fl-account__actions">
+        <button type="submit" class="fl-btn">{{ 'customer.activate_account.submit_button' | t }}</button>
+        {%- comment -%}
+          Declining needs no password: formnovalidate keeps the browser from
+          blocking this button on the two required fields.
+        {%- endcomment -%}
+        <button type="submit" name="decline" class="fl-account__link" formnovalidate>
+          {{- 'customer.activate_account.decline_button' | t -}}
+        </button>
+      </div>
+    {%- endform -%}
+  </div>
+</div>
+
+{% schema %}
+{
+  "name": "t:names.activate_account",
+  "tag": "section",
+  "settings": []
+}
+{% endschema %}

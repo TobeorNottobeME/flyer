@@ -1,0 +1,49 @@
+{% doc %}
+  Phones: the floating copy of the filter button, rendered after the results
+  of the collection and search pages, so the keyboard reaches it after the
+  products, where it comes to rest.
+
+  It is a full-width bar, sticky at the bottom of the screen, that keeps its
+  own room after the results (CSS of the collection section): showing it
+  never moves the page, and at the end of the results it rests in that room,
+  over neither the last products nor the footer. It stays invisible while the
+  toolbar's own button is on screen; the toolbar's script (snippet
+  facets-toolbar) shows it once that button has gone under the header and
+  makes it open the same sheet. Without the script it stays invisible.
+
+  @param {object} results - collection or search object (filters)
+  @param {string} form_id - id of the toolbar form: the button opens its sheet, {{ form_id }}-sheet
+
+  @example
+  {% render 'facets-float', results: collection, form_id: form_id %}
+{% enddoc %}
+
+{%- if results.filters.size > 0 -%}
+  {%- liquid
+    assign active_count = 0
+    for f in results.filters
+      if f.type == 'price_range'
+        if f.min_value.value or f.max_value.value
+          assign active_count = active_count | plus: 1
+        endif
+      else
+        assign active_count = active_count | plus: f.active_values.size
+      endif
+    endfor
+  -%}
+  <div class="fl-toolbar__float-bar" data-facets-float-bar>
+    <button
+      type="button"
+      class="fl-btn fl-toolbar__float"
+      aria-expanded="false"
+      aria-controls="{{ form_id }}-sheet"
+      data-facets-float
+    >
+      <span>{{ 'collections.filters.filter_button' | t }}</span>
+      {%- if active_count > 0 -%}
+        <span class="fl-facet__badge" aria-hidden="true">{{ active_count }}</span>
+        <span class="visually-hidden">{{ 'collections.filters.selected' | t: count: active_count }}</span>
+      {%- endif -%}
+    </button>
+  </div>
+{%- endif -%}

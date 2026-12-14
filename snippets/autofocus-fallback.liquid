@@ -1,0 +1,118 @@
+{% doc %}
+  Keeps a submitted form's error state to that form alone, and puts the focus
+  on it. The message to focus carries data-autofocus, not the autofocus
+  attribute: the browser would move the focus while the page is still being
+  read, out of the reading order; the script focuses it once the page has
+  loaded.
+
+  Several forms of a page can post to the same address — the contact form and
+  the footer newsletter both post to /contact — and Shopify then renders the
+  same form.errors, the same form.posted_successfully? and the same submitted
+  values inside every {% form %} of the page. Without this, sending the
+  newsletter with a bad address also shows an error on the contact form, copies
+  the address into its e-mail field and marks it invalid; and subscribing from
+  the footer also thanks the visitor in the newsletter section at the top of
+  the page, for a subscription they never made. Either way two elements end up
+  carrying autofocus.
+
+  Shopify anchors its redirect to the form it received (#contact_form,
+  #Footer-news-newsletter_1), so the fragment names the submitted form. The
+  reply state of the other forms — error and success alike — is cleared as soon
+  as the page is parsed, and the focus is placed once it has loaded: the
+  browser re-applies the fragment between parsing and load, which would
+  otherwise take the focus back to the top of the page (measured 15/10/2026).
+
+  Fields whose value is only an echo of the submission carry data-form-echo, so
+  a foreign value can be cleared. Fields holding stored data — a saved address,
+  for instance — do not carry it and are left alone.
+
+  Without JavaScript the page stays as Shopify rendered it: nothing is hidden
+  that was not already shown.
+
+  @example
+  {% render 'autofocus-fallback' %}
+{% enddoc %}
+
+<script>
+  (function () {
+    function submittedForm() {
+      if (!location.hash) return null;
+      let target;
+      try {
+        target = document.querySelector(decodeURIComponent(location.hash));
+      } catch {
+        return null;
+      }
+      if (!target) return null;
+      return target.tagName === 'FORM' ? target : target.closest('form');
+    }
+
+    function clearForeignReplies(sent) {
+      const forms = document.querySelectorAll('form');
+      for (let i = 0; i < forms.length; i++) {
+        const form = forms[i];
+        if (form === sent) continue;
+
+        // .fl-form-status covers both the error summary and the success
+        // message: Shopify renders form.posted_successfully? in every form of
+        // the page too, so a success leaks the same way an error does.
+        const messages = form.querySelectorAll('.fl-form-status, .fl-form-status__line, .fl-field__error');
+        if (!messages.length) continue;
+
+        const cleared = [];
+        for (let m = 0; m < messages.length; m++) {
+          if (messages[m].id) cleared.push(messages[m].id);
+          messages[m].remove();
+        }
+
+        const marked = form.querySelectorAll('[aria-invalid="true"]');
+        for (let k = 0; k < marked.length; k++) {
+          marked[k].removeAttribute('aria-invalid');
+          marked[k].removeAttribute('data-autofocus');
+          const describedby = marked[k].getAttribute('aria-describedby');
+          if (describedby && cleared.indexOf(describedby) !== -1) {
+            marked[k].removeAttribute('aria-describedby');
+          }
+        }
+
+        const echoes = form.querySelectorAll('[data-form-echo]');
+        for (let e = 0; e < echoes.length; e++) echoes[e].value = '';
+      }
+    }
+
+    function focusSummary(sent) {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      // Prefer the form Shopify anchored to; fall back to the first marked
+      // element so a page with a single form keeps its previous behaviour.
+      const el = (sent && sent.querySelector('[data-autofocus]')) || document.querySelector('[data-autofocus]');
+      if (el) el.focus();
+    }
+
+    const sent = submittedForm();
+    // The snippet is rendered at the end of <body>, so the forms are parsed:
+    // clearing now keeps a foreign error from ever being shown.
+    if (sent) clearForeignReplies(sent);
+
+    // A page that comes back with errors says so first in its title, the
+    // first thing a screen reader announces on load. Replayed when the theme
+    // editor reloads a section that holds a form.
+    const errorTitle = {{ 'general.forms.error_title' | t: title: '[title]' | json }};
+    const errorStart = errorTitle.split('[title]')[0];
+    function markErrorTitle() {
+      if (!document.querySelector('.fl-form-status--error')) return;
+      if (errorStart && document.title.indexOf(errorStart) === 0) return;
+      document.title = errorTitle.replace('[title]', document.title);
+    }
+    markErrorTitle();
+    document.addEventListener('shopify:section:load', markErrorTitle);
+
+    if (document.readyState === 'complete') {
+      focusSummary(sent);
+    } else {
+      window.addEventListener('load', function () {
+        focusSummary(sent);
+      }, { once: true });
+    }
+  })();
+</script>

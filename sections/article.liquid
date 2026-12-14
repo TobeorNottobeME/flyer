@@ -1,0 +1,372 @@
+{% comment %}
+  FLYER — Article (templates/article.json).
+{% endcomment %}
+
+<article class="fl-article">
+  <header class="fl-article__head">
+    {%- if section.settings.show_date or section.settings.show_author -%}
+      <p class="fl-eyebrow">
+        {%- if section.settings.show_date -%}
+          {%- render 'date-long', date: article.published_at -%}
+        {%- endif -%}
+        {%- if section.settings.show_date and section.settings.show_author %} — {% endif -%}
+        {%- if section.settings.show_author -%}
+          {{ article.author }}
+        {%- endif -%}
+      </p>
+    {%- endif -%}
+
+    <h1 class="fl-article__title">{{ article.title | escape }}</h1>
+  </header>
+
+  {%- if section.settings.show_featured_image and article.image -%}
+    {%- liquid
+      # The image is as wide as the article: 720px, or the page width less its
+      # two margins below that (.fl-article, min(720px, 100%)). Announced as
+      # 100vw on a phone, a 412px screen fetched the 1000px file for a 364px
+      # slot (27.8 KiB more than needed).
+      assign page_margins = settings.min_page_margin | times: 2
+      assign article_breakpoint = page_margins | plus: 720
+      assign article_image_sizes = '(min-width: ' | append: article_breakpoint | append: 'px) 720px, calc(100vw - ' | append: page_margins | append: 'px)'
+    -%}
+    <div class="fl-article__media">
+      {{
+        article.image
+        | image_url: width: 1400
+        | image_tag: widths: '480, 720, 1000, 1400', sizes: article_image_sizes, alt: article.image.alt
+      }}
+    </div>
+  {%- endif -%}
+
+  <div class="fl-article__body fl-rte">
+    {{ article.content }}
+  </div>
+
+  <p class="fl-article__back">
+    <a href="{{ blog.url }}">{{ 'blog.article.back_to_blog' | t: title: blog.title }}</a>
+  </p>
+
+  {%- if blog.comments_enabled? -%}
+    <section class="fl-article__comments">
+      <h2 class="fl-article__comments-title">
+        {{- 'blog.article.comment_count' | t: count: article.comments_count -}}
+      </h2>
+
+      {%- paginate article.comments by 20 -%}
+        {%- if article.comments_count > 0 -%}
+          <ul class="fl-comments" role="list">
+            {%- for comment in article.comments -%}
+              <li class="fl-comment">
+                <p class="fl-comment__meta">
+                  {{ comment.author }} — {% render 'date-long', date: comment.created_at %}
+                </p>
+                <div class="fl-comment__body">{{ comment.content }}</div>
+              </li>
+            {%- endfor -%}
+          </ul>
+
+          {%- if paginate.pages > 1 -%}
+            <nav class="fl-article__pagination" aria-label="{{ 'general.pagination.nav_label' | t }}">
+              {%- if paginate.previous -%}
+                <a href="{{ paginate.previous.url }}">{{ 'general.pagination.previous_page' | t }}</a>
+              {%- endif -%}
+              {%- if paginate.next -%}
+                <a href="{{ paginate.next.url }}">{{ 'general.pagination.next_page' | t }}</a>
+              {%- endif -%}
+            </nav>
+          {%- endif -%}
+        {%- endif -%}
+      {%- endpaginate -%}
+
+      {%- form 'new_comment', article, class: 'fl-article__form' -%}
+        <h3 class="fl-article__form-title">{{ 'blog.comment_form.form_title' | t }}</h3>
+
+        {%- if form.posted_successfully? -%}
+          <p class="fl-form-status" role="status">
+            {%- if blog.moderated? -%}
+              {{ 'blog.comment_form.success_moderated' | t }}
+            {%- else -%}
+              {{ 'blog.comment_form.success' | t }}
+            {%- endif -%}
+          </p>
+        {%- endif -%}
+
+        {%- comment -%}
+          Errors: the summary takes focus on load and links to each field; each
+          invalid field carries aria-invalid and points to its own message.
+          The section is only the main section of templates/article.json (no
+          preset), so its ids stay fixed. For comments, translated_fields can
+          return the raw names "author" and "body", so each message starts
+          with the field's own visible label instead.
+        {%- endcomment -%}
+        {%- if form.errors -%}
+          <div id="FlCommentErrors" class="fl-form-status fl-form-status--error" tabindex="-1" data-autofocus>
+            <p class="fl-form-status__title" role="alert">{{ 'general.forms.error_summary' | t }}</p>
+            <ul class="fl-form-status__list">
+              {%- for field in form.errors -%}
+                {%- liquid
+                  case field
+                    when 'author'
+                      assign field_target = 'FlCommentName'
+                      assign field_label = 'blog.comment_form.name_label' | t
+                    when 'email'
+                      assign field_target = 'FlCommentEmail'
+                      assign field_label = 'blog.comment_form.email' | t
+                    when 'body'
+                      assign field_target = 'FlCommentBody'
+                      assign field_label = 'blog.comment_form.comment_label' | t
+                    else
+                      assign field_target = blank
+                      assign field_label = blank
+                  endcase
+                -%}
+                <li>
+                  {%- if field_target != blank -%}
+                    <a href="#{{ field_target }}">
+                      {{- field_label }} {{ form.errors.messages[field] -}}
+                    </a>
+                  {%- else -%}
+                    {{ form.errors.messages[field] }}
+                  {%- endif -%}
+                </li>
+              {%- endfor -%}
+            </ul>
+            {%- if form.errors contains 'email' -%}
+            <p class="fl-form-status__line">{{ 'general.forms.email_format' | t }}</p>
+            {%- endif -%}
+          </div>
+        {%- endif -%}
+
+        <p class="fl-form-note">{{ 'general.forms.required_note' | t }}</p>
+
+        <div class="fl-field">
+          <label class="fl-label" for="FlCommentName">
+            {{- 'blog.comment_form.name_label' | t -}}
+            <span class="fl-label__req" aria-hidden="true">*</span>
+          </label>
+          <input
+            class="fl-input"
+            type="text"
+            id="FlCommentName"
+            name="comment[author]"
+            value="{{ form.author }}"
+            data-form-echo
+            autocomplete="name"
+            spellcheck="false"
+            required
+            aria-required="true"
+            {% if form.errors contains 'author' %}
+              aria-invalid="true"
+              aria-describedby="FlCommentName-error"
+            {% endif %}
+          >
+          {%- if form.errors contains 'author' -%}
+            <p class="fl-field__error" id="FlCommentName-error">
+              {{- 'blog.comment_form.name_label' | t }} {{ form.errors.messages.author -}}
+            </p>
+          {%- endif -%}
+        </div>
+
+        <div class="fl-field">
+          <label class="fl-label" for="FlCommentEmail">
+            {{- 'blog.comment_form.email' | t -}}
+            <span class="fl-label__req" aria-hidden="true">*</span>
+          </label>
+          <input
+            class="fl-input"
+            type="email"
+            id="FlCommentEmail"
+            name="comment[email]"
+            value="{{ form.email }}"
+            data-form-echo
+            autocomplete="email"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            required
+            aria-required="true"
+            {% if form.errors contains 'email' %}
+              aria-invalid="true"
+              aria-describedby="FlCommentEmail-error"
+            {% endif %}
+          >
+          {%- if form.errors contains 'email' -%}
+            <p class="fl-field__error" id="FlCommentEmail-error">
+              {{- 'blog.comment_form.email' | t }} {{ form.errors.messages.email -}}
+            </p>
+          {%- endif -%}
+        </div>
+
+        <div class="fl-field">
+          <label class="fl-label" for="FlCommentBody">
+            {{- 'blog.comment_form.comment_label' | t -}}
+            <span class="fl-label__req" aria-hidden="true">*</span>
+          </label>
+          <textarea
+            class="fl-textarea"
+            id="FlCommentBody"
+            name="comment[body]"
+            rows="5"
+            required
+            aria-required="true"
+            data-form-echo
+            {% if form.errors contains 'body' %}
+              aria-invalid="true"
+              aria-describedby="FlCommentBody-error"
+            {% endif %}
+          >
+            {{- form.body -}}
+          </textarea>
+          {%- if form.errors contains 'body' -%}
+            <p class="fl-field__error" id="FlCommentBody-error">
+              {{- 'blog.comment_form.comment_label' | t }} {{ form.errors.messages.body -}}
+            </p>
+          {%- endif -%}
+        </div>
+
+        {%- if blog.moderated? -%}
+          <p class="fl-article__note">{{ 'blog.comment_form.moderated' | t }}</p>
+        {%- endif -%}
+
+        <p class="fl-form-consent fl-form-consent--before">
+          {{ 'general.forms.comment_notice' | t: shop: shop.name }}
+          {%- if shop.privacy_policy.body != blank %}
+            <a href="{{ shop.privacy_policy.url }}">{{ 'general.forms.privacy_policy' | t }}</a>
+          {%- endif -%}
+        </p>
+        <button type="submit" class="fl-btn">{{ 'blog.comment_form.submit_button' | t }}</button>
+      {%- endform -%}
+    </section>
+  {%- endif -%}
+</article>
+
+{% stylesheet %}
+  .fl-article {
+    width: min(720px, 100%);
+    margin-inline: auto;
+    padding-block: 48px 80px;
+  }
+
+  .fl-article__head {
+    margin-bottom: 32px;
+    text-align: center;
+  }
+
+  .fl-article__title {
+    margin: 0;
+  }
+
+  .fl-article__media {
+    margin-bottom: 40px;
+  }
+
+  .fl-article__media img {
+    width: 100%;
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+  }
+
+  .fl-article__back {
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--color-line);
+  }
+
+  /* A standalone link, not a link inside a sentence: 44px high, as the
+     theme's other targets. */
+  .fl-article__back a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-article__back a {
+      min-height: 48px;
+    }
+  }
+
+  .fl-article__comments {
+    margin-top: 56px;
+  }
+
+  .fl-article__comments-title,
+  .fl-article__form-title {
+    margin-bottom: 24px;
+    font-size: inherit;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  .fl-comments {
+    margin: 0 0 48px;
+    padding: 0;
+    list-style: none;
+  }
+
+  .fl-comment {
+    padding: 20px 0;
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .fl-comment__meta {
+    margin-bottom: 8px;
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+  }
+
+  .fl-article__note {
+    margin-bottom: 16px;
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+  }
+
+  .fl-article__pagination {
+    display: flex;
+    gap: 20px;
+    margin-bottom: 40px;
+  }
+
+  /* Same 44px target as the collection pagination. */
+  .fl-article__pagination a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-article__pagination a {
+      min-height: 48px;
+    }
+  }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "t:names.blog_post",
+  "tag": "section",
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "show_date",
+      "label": "t:labels.show_publication_date",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "show_author",
+      "label": "t:labels.show_author",
+      "default": false
+    },
+    {
+      "type": "checkbox",
+      "id": "show_featured_image",
+      "label": "t:labels.show_featured_image",
+      "default": true
+    }
+  ]
+}
+{% endschema %}

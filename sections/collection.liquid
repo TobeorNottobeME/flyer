@@ -1,0 +1,1098 @@
+{%- liquid
+  assign sort_by = collection.sort_by | default: collection.default_sort_by
+  assign form_id = 'CollectionFilters-' | append: section.id
+
+  assign active_count = 0
+  for f in collection.filters
+    if f.type == 'price_range'
+      if f.min_value.value or f.max_value.value
+        assign active_count = active_count | plus: 1
+      endif
+    else
+      assign active_count = active_count | plus: f.active_values.size
+    endif
+  endfor
+
+  # Phones: the grid sits inside the page margins, columns 12px apart
+  # (critical.css), so a card is narrower than its share of the screen.
+  if section.settings.cols_mobile == '1'
+    assign mobile_inset = settings.min_page_margin | times: 2
+    assign sizes_mobile = 'calc(100vw - ' | append: mobile_inset | append: 'px)'
+  else
+    assign mobile_inset = settings.min_page_margin | plus: 6
+    assign sizes_mobile = 'calc(50vw - ' | append: mobile_inset | append: 'px)'
+  endif
+  if section.settings.cols_desktop == '3'
+    assign cols_count = 3
+  else
+    assign cols_count = 4
+  endif
+  # Wider than the page width, a contained slot stops growing: cap its size
+  # so a 1440px screen does not fetch images for a 50vw it never gets.
+  # The page content stops at the page width minus its two margins
+  # (critical.css, --content-width) and a card is that less the grid gaps,
+  # divided by the column count: the cap follows that, not a fraction of the
+  # raw page width, or a wide screen fetches what it never shows.
+  assign page_margins = settings.min_page_margin | times: 2
+  assign content_px = settings.max_page_width | minus: page_margins
+  assign desktop_gaps = cols_count | minus: 1 | times: settings.spacing_grid_horizontal
+  assign tablet_gaps = settings.spacing_grid_horizontal | times: 2
+  assign card_sizes_cap = content_px | minus: desktop_gaps | divided_by: cols_count
+  assign card_inset = desktop_gaps | plus: page_margins
+  assign card_inset_tablet = tablet_gaps | plus: page_margins
+  assign card_sizes = '(min-width: ' | append: settings.max_page_width | append: 'px) ' | append: card_sizes_cap | append: 'px, (max-width: 749px) ' | append: sizes_mobile | append: ', (max-width: 989px) calc((100vw - ' | append: card_inset_tablet | append: 'px) / 3), calc((100vw - ' | append: card_inset | append: 'px) / ' | append: cols_count | append: ')'
+-%}
+
+{%- comment -%} shopify:collection:view, once per load. {%- endcomment -%}
+<fl-view-event view-event-payload='{{ collection | standard_event_data: 'view' | escape }}'></fl-view-event>
+<div
+  class="fl-collection"
+  style="padding-block: {{ section.settings.padding_top }}px {{ section.settings.padding_bottom }}px"
+>
+  <header class="fl-collection__head{% if section.settings.show_image and collection.image %} fl-collection__head--image{% endif %}">
+    <div class="fl-collection__head-text">
+      <h1 class="fl-collection__title">{{ collection.title | escape }}</h1>
+      {%- if section.settings.show_description and collection.description != blank -%}
+        <div class="fl-collection__desc">{{ collection.description }}</div>
+      {%- endif -%}
+    </div>
+    {%- if section.settings.show_image and collection.image -%}
+      <div class="fl-collection__image fl-media">
+        {{
+          collection.image
+          | image_url: width: 1200
+          | image_tag:
+            widths: '400, 600, 750, 900, 1100, 1200',
+            sizes: '(min-width: 750px) 40vw, 100vw',
+            alt: collection.image.alt,
+            loading: 'eager',
+            fetchpriority: 'high',
+            class: 'fl-collection__img'
+        }}
+      </div>
+    {%- endif -%}
+  </header>
+
+  {%- comment -%}
+    App blocks (reviews, badges…) and Custom Liquid placed by the merchant
+    above the grid.
+  {%- endcomment -%}
+  {%- for block in section.blocks -%}
+    {%- case block.type -%}
+      {%- when '@app' -%}
+        <div class="fl-collection__app">{% render block %}</div>
+      {%- when 'custom_liquid' -%}
+        {%- if block.settings.custom_liquid != blank -%}
+          <div class="fl-collection__app" {{ block.shopify_attributes }}>{{ block.settings.custom_liquid }}</div>
+        {%- endif -%}
+    {%- endcase -%}
+  {%- endfor -%}
+
+  {%- liquid
+    assign count_text = 'collections.general.product_count' | t: count: collection.products_count
+    assign clear_url = collection.url | append: '?sort_by=' | append: sort_by
+  -%}
+  {% render 'facets-toolbar',
+    results: collection,
+    form_id: form_id,
+    action: collection.url,
+    count_text: count_text,
+    clear_url: clear_url,
+    wrapper_class: 'fl-collection__toolbar',
+    section_id: section.id,
+    open_filters: section.settings.filters_open
+  %}
+
+  {%- paginate collection.products by section.settings.products_per_page -%}
+    {%- if collection.products.size == 0 -%}
+      <div class="fl-collection__empty">
+        {%- if active_count > 0 -%}
+          <p class="fl-collection__empty-text">{{ 'collections.filters.no_results' | t }}</p>
+          <a class="fl-btn fl-btn--secondary" href="{{ collection.url }}?sort_by={{ sort_by }}">
+            {{- 'collections.filters.clear_all' | t -}}
+          </a>
+        {%- else -%}
+          <p class="fl-collection__empty-text">{{ 'collections.general.no_products' | t }}</p>
+          <a class="fl-btn fl-btn--secondary" href="{{ routes.all_products_collection_url }}">
+            {{- 'collections.general.view_all_products' | t -}}
+            <span class="visually-hidden"> {{ collections.all.title | escape }}</span>
+          </a>
+        {%- endif -%}
+      </div>
+    {%- else -%}
+      <ul
+        class="fl-product-grid fl-collection__grid"
+        role="list"
+        style="--grid-cols: {{ section.settings.cols_desktop }}; --grid-cols-mobile: {{ section.settings.cols_mobile }}"
+      >
+        {%- comment -%}
+          The first row sits above the fold and holds the LCP image, so those
+          cards load eagerly; everything below stays lazy.
+        {%- endcomment -%}
+        {%- comment -%}
+          Liquid cannot know the screen width: the first row counts the fewer
+          columns of desktop and phone, so a phone (2 columns) does not fetch
+          the 3rd and 4th cards eagerly, at high priority, below its first
+          screen.
+        {%- endcomment -%}
+        {%- assign eager_count = section.settings.cols_desktop | times: 1 -%}
+        {%- assign cols_mobile_count = section.settings.cols_mobile | times: 1 -%}
+        {%- if cols_mobile_count < eager_count -%}
+          {%- assign eager_count = cols_mobile_count -%}
+        {%- endif -%}
+        {%- liquid
+          # One image per page may be fetched at high priority: the collection
+          # image when it is shown above the grid, otherwise the first card.
+          assign first_card_priority = true
+          if section.settings.show_image and collection.image
+            assign first_card_priority = false
+          endif
+        -%}
+        {%- comment -%}
+          Each card is itself the list item (tag: 'li', with the item's class
+          fl-collection__cell): one element per product instead of two, so the
+          50 products of a page stay under 1400 elements.
+        {%- endcomment -%}
+        {%- for product in collection.products -%}
+          {%- if forloop.first and first_card_priority -%}
+            {% render 'product-card',
+              product: product,
+              sizes: card_sizes,
+              heading_level: 'h2',
+              loading: 'eager',
+              priority: true,
+              view_context: 'collection',
+              tag: 'li',
+              item_class: 'fl-collection__cell'
+            %}
+          {%- elsif forloop.index <= eager_count -%}
+            {% render 'product-card',
+              product: product,
+              sizes: card_sizes,
+              heading_level: 'h2',
+              loading: 'eager',
+              view_context: 'collection',
+              tag: 'li',
+              item_class: 'fl-collection__cell'
+            %}
+          {%- else -%}
+            {% render 'product-card',
+              product: product,
+              sizes: card_sizes,
+              heading_level: 'h2',
+              view_context: 'collection',
+              tag: 'li',
+              item_class: 'fl-collection__cell'
+            %}
+          {%- endif -%}
+        {%- endfor -%}
+      </ul>
+
+      {%- comment -%}
+        Load more: a real link to the next page, so it still works without
+        JavaScript; with it, the next products are added under the grid, the
+        address follows (Back returns to it) and the count is announced.
+      {%- endcomment -%}
+      {%- if section.settings.pagination_style == 'load_more' -%}
+        {%- if paginate.next -%}
+          {%- assign shown_count = paginate.current_offset | plus: collection.products.size -%}
+          <fl-load-more class="fl-load-more" data-section-id="{{ section.id }}" data-total="{{ paginate.items }}" data-shown-template="{{ 'collections.general.products_shown' | t: shown: '[shown]', total: '[total]' }}">
+            <p class="fl-load-more__count" role="status" data-load-more-status>
+              {{- 'collections.general.products_shown' | t: shown: shown_count, total: paginate.items -}}
+            </p>
+            <a class="fl-btn fl-btn--secondary fl-load-more__btn" href="{{ paginate.next.url }}" data-load-more>
+              {{- 'collections.general.load_more' | t -}}
+            </a>
+          </fl-load-more>
+        {%- endif -%}
+      {%- elsif paginate.pages > 1 -%}
+        {%- assign current_page_str = paginate.current_page | append: '' -%}
+        <nav class="fl-pagination" aria-label="{{ 'general.pagination.nav_label' | t }}">
+          {%- if paginate.previous -%}
+            <a class="fl-pagination__item fl-pagination__item--label" href="{{ paginate.previous.url }}">
+              {{- 'general.pagination.previous_page' | t -}}
+            </a>
+          {%- endif -%}
+          {%- for part in paginate.parts -%}
+            {%- assign part_str = part.title | append: '' -%}
+            {%- if part.is_link -%}
+              <a
+                class="fl-pagination__item"
+                href="{{ part.url }}"
+                aria-label="{{ 'general.pagination.page' | t: number: part.title }}"
+              >
+                {{- part.title -}}
+              </a>
+            {%- elsif part_str == current_page_str -%}
+              <span class="fl-pagination__item fl-pagination__item--current" aria-current="page">
+                <span class="visually-hidden">{{ 'general.pagination.current_page' | t: number: part.title }}</span>
+                <span aria-hidden="true">{{ part.title }}</span>
+              </span>
+            {%- else -%}
+              <span class="fl-pagination__gap" aria-hidden="true">{{ part.title }}</span>
+            {%- endif -%}
+          {%- endfor -%}
+          {%- if paginate.next -%}
+            <a class="fl-pagination__item fl-pagination__item--label" href="{{ paginate.next.url }}">
+              {{- 'general.pagination.next_page' | t -}}
+            </a>
+          {%- endif -%}
+        </nav>
+      {%- endif -%}
+    {%- endif -%}
+  {%- endpaginate -%}
+
+  {%- comment -%}
+    Phones: the floating copy of the filter button, after the products, so the
+    keyboard reaches it where it comes to rest.
+  {%- endcomment -%}
+  {% render 'facets-float', results: collection, form_id: form_id %}
+</div>
+
+{% stylesheet %}
+  .fl-collection__head {
+    margin-block-end: 24px;
+  }
+
+  .fl-collection__desc {
+    max-width: 60ch;
+    margin-block-start: 12px;
+    color: var(--color-muted);
+  }
+
+
+  fl-collection-filters {
+    display: block;
+  }
+
+  .fl-toolbar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    padding-block: 12px;
+    border-block: 1px solid var(--color-line);
+  }
+
+  .fl-caret {
+    flex: none;
+    transition: transform 0.2s ease;
+  }
+
+  .fl-toolbar__drawer {
+    min-width: 0;
+  }
+
+  .fl-toolbar__drawer-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px 16px;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-btn);
+    cursor: pointer;
+    list-style: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-toolbar__drawer-toggle {
+      min-height: 48px;
+    }
+  }
+
+  .fl-toolbar__drawer-toggle::-webkit-details-marker {
+    display: none;
+  }
+
+  @media (hover: hover) {
+    .fl-toolbar__drawer-toggle:hover {
+      border-color: var(--color-ink);
+    }
+  }
+
+  .fl-toolbar__drawer[open] > .fl-toolbar__drawer-toggle :where(.fl-caret) {
+    transform: rotate(180deg);
+  }
+
+  .fl-toolbar__facets {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    z-index: var(--z-index-facets);
+    max-height: 70vh;
+    max-height: 70dvh;
+    overflow-y: auto;
+    padding: 4px 16px 16px;
+    background: var(--color-bg);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    box-shadow: 0 8px 40px rgb(0 0 0 / 12%);
+  }
+
+  /* Filter sheet parts: phones only (see the 749px query below). */
+  .fl-toolbar__sheet-head,
+  .fl-toolbar__sheet-foot {
+    display: none;
+  }
+
+  .fl-toolbar__sheet-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    margin-inline-end: -12px;
+    padding: 0;
+    color: var(--color-ink);
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+
+  .fl-facet__swatch {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    overflow: hidden;
+    border: 1px solid var(--color-control-border);
+    border-radius: 50%;
+    /* The colour is the information: forced colours must not repaint it. */
+    forced-color-adjust: none;
+  }
+
+  .fl-facet__swatch-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* A filter or a sort just sent: the grid dims until the next page shows. */
+  .fl-product-grid.is-loading {
+    opacity: 0.45;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+
+  .fl-toolbar.is-loading {
+    cursor: progress;
+  }
+
+  @media (max-width: 749px) {
+    .fl-toolbar__drawer:where(:not(.fl-toolbar__drawer--inline))[open] > .fl-toolbar__facets {
+      position: fixed;
+      inset: 0;
+      z-index: var(--z-index-sheet);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      height: 100dvh;
+      max-height: none;
+      padding: 0 16px;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    .fl-toolbar__drawer:where(:not(.fl-toolbar__drawer--inline))[open] .fl-toolbar__sheet-head {
+      position: sticky;
+      top: 0;
+      z-index: var(--z-index-raised);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 56px;
+      margin-inline: -16px;
+      padding-inline: 16px;
+      background: var(--color-bg);
+      border-block-end: 1px solid var(--color-line);
+    }
+
+    .fl-toolbar__sheet-title {
+      font-weight: 600;
+    }
+
+    .fl-toolbar__drawer:where(:not(.fl-toolbar__drawer--inline))[open] .fl-toolbar__sheet-foot {
+      position: sticky;
+      bottom: 0;
+      display: block;
+      margin-block-start: auto;
+      margin-inline: -16px;
+      padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+      background: var(--color-bg);
+      border-block-start: 1px solid var(--color-line);
+    }
+
+    .fl-toolbar__show {
+      width: 100%;
+    }
+
+    /* One button applies everything in the sheet. */
+    .fl-toolbar__drawer:not(.fl-toolbar__drawer--inline) .fl-facet__apply,
+    .fl-toolbar__drawer:not(.fl-toolbar__drawer--inline) .fl-facet__price-apply {
+      display: none;
+    }
+
+    :root.fl-facets-sheet-open {
+      overflow: hidden;
+      scrollbar-gutter: stable;
+    }
+  }
+
+  /* The floating filter button (snippet facets-float, after the results):
+     phones only, and not on short screens (under 481px tall, as the sticky
+     header), where a fixed band would hide too much of the page. */
+  .fl-toolbar__float-bar {
+    display: none;
+  }
+
+  @media (max-width: 749px) and (min-height: 481px) {
+    /* A full-width bar, sticky at the bottom of the screen: the browser places
+       it with the scroll itself. It keeps its room after the results, so
+       showing it never moves the page, and it rests there at the end, over
+       neither the last products nor the footer. A line of text it reaches is
+       covered across its whole width, never on one side only, and it casts no
+       shadow on the text above it. */
+    .fl-toolbar__float-bar {
+      position: sticky;
+      bottom: 0;
+      z-index: var(--z-index-facets);
+      display: flex;
+      justify-content: center;
+      margin-block-start: 24px;
+      margin-inline: calc(var(--page-margin) * -1);
+      padding: 8px var(--page-margin) calc(8px + env(safe-area-inset-bottom));
+      border-block-start: 1px solid var(--color-line);
+      background: var(--color-bg);
+    }
+
+    /* Invisible (and out of the keyboard's way) while the toolbar's own button
+       is on screen; the script shows it once that button has gone under the
+       header. */
+    .fl-toolbar__float-bar:not([data-shown]) {
+      visibility: hidden;
+    }
+
+    .fl-toolbar__float {
+      min-height: 48px;
+    }
+
+    .fl-toolbar__float .fl-facet__badge {
+      background: var(--color-on-accent);
+      color: var(--color-accent);
+    }
+
+    /* Keyboard focus moving down the results stops above the floating bar
+       (WCAG 2.4.11 and 2.4.12; snippet focus-into-view reads it too). */
+    :root:has(.fl-toolbar__float-bar[data-shown]) {
+      scroll-padding-bottom: 88px;
+    }
+  }
+
+  .fl-facet {
+    border-block-end: 1px solid var(--color-line);
+  }
+
+  .fl-facet:last-of-type {
+    border-block-end: 0;
+  }
+
+  .fl-facet__toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding-block: 8px;
+    cursor: pointer;
+    list-style: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-facet__toggle {
+      min-height: 48px;
+    }
+  }
+
+  .fl-facet__toggle::-webkit-details-marker {
+    display: none;
+  }
+
+  .fl-facet__name {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .fl-facet[open] > .fl-facet__toggle :where(.fl-caret) {
+    transform: rotate(180deg);
+  }
+
+  .fl-facet__badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding-inline: 4px;
+    border-radius: 999px;
+    background: var(--color-ink);
+    color: var(--color-bg);
+    font-size: var(--font-size-3xs);
+    font-weight: 500;
+  }
+
+  .fl-facet__panel {
+    padding-block-end: 16px;
+  }
+
+  .fl-facet__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* The whole row is the target of a filter value (box or swatch inside):
+     44 x 44 at least. */
+  .fl-facet__option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 44px;
+    min-height: 44px;
+    cursor: pointer;
+  }
+
+  .fl-facet__option--empty {
+    color: var(--color-muted);
+    cursor: default;
+  }
+
+  /* 24 x 24, the size Shopify's guide asks for a checkbox. */
+  .fl-facet__checkbox {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    accent-color: var(--color-ink);
+  }
+
+  .fl-facet__option-count {
+    margin-inline-start: auto;
+    font-size: var(--font-size-xs);
+    color: var(--color-muted);
+  }
+
+  /* Long value lists: past the tenth value (ticked ones excepted) the values
+     wait behind "Show more" instead of a scroll area. Without JavaScript the
+     whole list stays visible and the button is not shown. */
+  .js .fl-facet__list--truncated .fl-facet__item--extra {
+    display: none;
+  }
+
+  .fl-facet__more {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-ink);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+    cursor: pointer;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-facet__more {
+      min-height: 48px;
+    }
+  }
+
+  .fl-facet__note {
+    margin-block-end: 12px;
+    font-size: var(--font-size-xs);
+    color: var(--color-muted);
+  }
+
+  .fl-facet__price-row {
+    display: flex;
+    gap: 12px;
+  }
+
+  .fl-facet__price-field {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .fl-facet__price-apply,
+  .fl-facet__apply {
+    margin-block-start: 12px;
+  }
+
+  .fl-toolbar__sort-apply {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding-block: 8px;
+    padding-inline: 16px;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-toolbar__sort-apply {
+      min-height: 48px;
+    }
+  }
+
+  .fl-toolbar__apply {
+    width: 100%;
+    margin-block-start: 16px;
+  }
+
+  .fl-toolbar__end {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-inline-start: auto;
+    /* Must stay shrinkable: flex:none plus an unbounded <select> of long sort
+       labels pushed the page 108px wider than the viewport. */
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .fl-toolbar__count {
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+    white-space: nowrap;
+  }
+
+  .fl-toolbar__sort {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .fl-toolbar__sort-label {
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+    white-space: nowrap;
+  }
+
+  /* A boxed <select> sized by its longest option ("Date, from oldest to
+     newest") took 387px of the toolbar. Ruled control; the row wraps, so a
+     longer translated option is shown whole instead of cut. */
+  .fl-toolbar__sort .fl-select {
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+    padding: 8px 4px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--color-control-border);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  @media (hover: hover) {
+    .fl-toolbar__sort .fl-select:hover {
+      border-bottom-color: var(--color-ink);
+    }
+  }
+
+  .fl-toolbar__sort .fl-select:focus-visible {
+    border-bottom-color: var(--color-ink);
+  }
+
+  /* Desktop with JS: drawer forced open, facets as a horizontal row of dropdowns */
+  .fl-toolbar__drawer--inline > .fl-toolbar__drawer-toggle {
+    display: none;
+  }
+
+  /* Positioning context for the facet dropdowns: the row always starts at the
+     page content edge, so a panel anchored to it can never spill out of the
+     viewport, unlike one anchored to a pill sitting near the right edge. */
+  .fl-toolbar__drawer--inline .fl-toolbar__facets {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .fl-toolbar__drawer--inline .fl-facet {
+    border-block-end: 0;
+  }
+
+  .fl-toolbar__drawer--inline .fl-facet__toggle {
+    padding: 8px 16px;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-btn);
+  }
+
+  @media (hover: hover) {
+    .fl-toolbar__drawer--inline .fl-facet__toggle:hover {
+      border-color: var(--color-ink);
+    }
+  }
+
+  .fl-toolbar__drawer--inline .fl-facet__name {
+    flex: none;
+  }
+
+  .fl-toolbar__drawer--inline .fl-facet__panel {
+    position: absolute;
+    top: calc(100% + 8px);
+    inset-inline-start: 0;
+    z-index: var(--z-index-popover);
+    width: max-content;
+    min-width: 260px;
+    /* Never wider than the page content box. No height limit: a long list is
+       cut at ten values with "Show more" rather than scrolled inside. */
+    max-width: min(340px, var(--content-width, 100%));
+    padding: 8px 16px 16px;
+    background: var(--color-bg);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    box-shadow: 0 8px 40px rgb(0 0 0 / 12%);
+  }
+
+  .fl-active-filters {
+    padding-block: 16px 0;
+  }
+
+  .fl-active-filters__list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .fl-active-filters__pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px 16px;
+    background: var(--color-surface);
+    border-radius: 999px;
+    font-size: var(--font-size-sm);
+    text-decoration: none;
+    transition: background 0.15s ease;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-active-filters__pill {
+      min-height: 48px;
+    }
+  }
+
+  @media (hover: hover) {
+    .fl-active-filters__pill:hover {
+      background: var(--color-line);
+    }
+  }
+
+  .fl-active-filters__clear {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-inline-start: 4px;
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-active-filters__clear {
+      min-height: 48px;
+    }
+  }
+
+  /* A list (one item per card), so screen readers announce the count. */
+  .fl-collection__grid {
+    margin: 28px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .fl-collection__cell {
+    min-width: 0;
+  }
+
+  .fl-collection__empty {
+    padding-block: 72px;
+    text-align: center;
+  }
+
+  .fl-collection__empty-text {
+    margin-block-end: 20px;
+    color: var(--color-muted);
+  }
+
+  /* Phones: the product count drops under the sort list instead of being
+     hidden — it exists nowhere else on the page. */
+  @media (max-width: 749px) {
+    .fl-toolbar__end {
+      flex-wrap: wrap;
+    }
+
+    .fl-toolbar__count {
+      flex-basis: 100%;
+    }
+  }
+
+  .fl-collection__head--image {
+    display: grid;
+    gap: 24px;
+    align-items: center;
+  }
+
+  @media (min-width: 750px) {
+    .fl-collection__head--image {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+  }
+
+  .fl-collection__image {
+    aspect-ratio: 3 / 2;
+  }
+
+  .fl-collection__img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: var(--focal, center);
+  }
+
+  .fl-collection__app {
+    margin-block-end: 24px;
+  }
+
+  /* Room kept for an app block above the grid (a review summary is about
+     48px tall), so the grid does not jump down when the app loads. */
+  .fl-collection__app .shopify-app-block {
+    min-height: 48px;
+  }
+{% endstylesheet %}
+
+{% javascript %}
+  class FlLoadMore extends HTMLElement {
+    connectedCallback() {
+      if (this.ready) return;
+      this.ready = true;
+      this.link = this.querySelector('[data-load-more]');
+      this.status = this.querySelector('[data-load-more-status]');
+      if (this.link) this.link.addEventListener('click', (event) => this.load(event));
+    }
+
+    async load(event) {
+      const grid = this.closest('.fl-collection')?.querySelector('.fl-collection__grid') || document.querySelector('.fl-collection__grid');
+      if (!grid || !this.link || this.busy) return;
+      event.preventDefault();
+      this.busy = true;
+      this.link.setAttribute('aria-busy', 'true');
+      const pageUrl = new URL(this.link.href, window.location.origin);
+      const fetchUrl = new URL(pageUrl);
+      fetchUrl.searchParams.set('section_id', this.dataset.sectionId);
+      try {
+        const response = await fetch(fetchUrl.toString());
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const freshGrid = doc.querySelector('.fl-collection__grid');
+        const cards = freshGrid ? Array.from(freshGrid.children) : [];
+        for (const card of cards) grid.appendChild(document.adoptNode(card));
+        // One history entry per page added: Back returns here.
+        history.pushState({ flLoadMore: true }, '', pageUrl.pathname + pageUrl.search);
+        const nextLink = doc.querySelector('[data-load-more]');
+        const shown = grid.children.length;
+        if (this.status && this.dataset.shownTemplate) {
+          this.status.textContent = this.dataset.shownTemplate.replace('[shown]', shown).replace('[total]', this.dataset.total);
+        }
+        // The keyboard lands on the first product just added.
+        const firstLink = cards.length ? cards[0].querySelector('a[href]') : null;
+        if (firstLink) firstLink.focus({ preventScroll: false });
+        if (nextLink) {
+          this.link.href = nextLink.getAttribute('href');
+        } else {
+          this.link.remove();
+          this.link = null;
+        }
+      } catch {
+        // The link still leads to the next page.
+        window.location.href = pageUrl.toString();
+      } finally {
+        this.busy = false;
+        if (this.link) this.link.removeAttribute('aria-busy');
+      }
+    }
+  }
+
+  if (!customElements.get('fl-load-more')) customElements.define('fl-load-more', FlLoadMore);
+{% endjavascript %}
+
+{% schema %}
+{
+  "name": "t:names.collection",
+  "blocks": [
+    {
+      "type": "@app"
+    },
+    {
+      "type": "custom_liquid",
+      "name": "t:names.custom_liquid",
+      "settings": [
+        {
+          "type": "liquid",
+          "id": "custom_liquid",
+          "label": "t:labels.custom_liquid",
+          "info": "t:info.add_app_snippets_or_other_liquid_code"
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "show_description",
+      "label": "t:labels.show_description",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "show_image",
+      "label": "t:labels.show_image",
+      "default": true
+    },
+    {
+      "type": "header",
+      "content": "t:content.product_grid"
+    },
+    {
+      "type": "select",
+      "id": "cols_desktop",
+      "label": "t:labels.columns_on_desktop",
+      "options": [
+        {
+          "value": "3",
+          "label": "t:labels.3_columns"
+        },
+        {
+          "value": "4",
+          "label": "t:labels.4_columns"
+        }
+      ],
+      "default": "4"
+    },
+    {
+      "type": "select",
+      "id": "cols_mobile",
+      "label": "t:labels.columns_on_mobile",
+      "options": [
+        {
+          "value": "1",
+          "label": "t:labels.1_column"
+        },
+        {
+          "value": "2",
+          "label": "t:labels.2_columns"
+        }
+      ],
+      "default": "2"
+    },
+    {
+      "type": "range",
+      "id": "products_per_page",
+      "label": "t:labels.products_per_page",
+      "min": 10,
+      "max": 50,
+      "step": 2,
+      "default": 50
+    },
+    {
+      "type": "select",
+      "id": "pagination_style",
+      "label": "t:labels.pagination_style",
+      "options": [
+        {
+          "value": "load_more",
+          "label": "t:labels.load_more_button"
+        },
+        {
+          "value": "numbered",
+          "label": "t:labels.page_numbers"
+        }
+      ],
+      "default": "load_more"
+    },
+    {
+      "type": "select",
+      "id": "filters_open",
+      "label": "t:labels.filters.open_groups",
+      "info": "t:info.filters.open_groups",
+      "options": [
+        {
+          "value": "key",
+          "label": "t:labels.filters.open_key_groups"
+        },
+        {
+          "value": "all",
+          "label": "t:labels.filters.open_all_groups"
+        },
+        {
+          "value": "none",
+          "label": "t:labels.filters.open_no_groups"
+        }
+      ],
+      "default": "key"
+    },
+    {
+      "type": "header",
+      "content": "t:content.spacing"
+    },
+    {
+      "type": "range",
+      "id": "padding_top",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "t:units.px",
+      "label": "t:labels.top_padding",
+      "default": 48
+    },
+    {
+      "type": "range",
+      "id": "padding_bottom",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "t:units.px",
+      "label": "t:labels.bottom_padding",
+      "default": 48
+    }
+  ]
+}
+{% endschema %}

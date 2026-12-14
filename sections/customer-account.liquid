@@ -1,0 +1,248 @@
+{% comment %}
+  FLYER — Account overview (templates/customers/account.json).
+  Order history plus the default address. The orders are a data table
+  (caption, column headers); on small screens each row becomes a card whose
+  values carry their column name.
+{% endcomment %}
+
+{% render 'customer-styles' %}
+
+<div class="fl-account">
+  <div class="fl-account__inner fl-account__inner--wide">
+    <div class="fl-account__head fl-account__head--row">
+      <h1 class="fl-account__title">{{ 'customer.account.account_title' | t }}</h1>
+      <a class="fl-account__link" href="{{ routes.account_logout_url }}">
+        {{- 'customer.account.log_out' | t -}}
+      </a>
+    </div>
+
+    <div class="fl-account__cols">
+      <section class="fl-account__orders">
+        <h2 class="fl-account__subtitle">{{ 'customer.account.orders' | t }}</h2>
+
+        {%- paginate customer.orders by 20 -%}
+          {%- if customer.orders.size > 0 -%}
+            <table class="fl-account__table">
+              <caption class="visually-hidden">{{ 'customer.account.orders' | t }}</caption>
+              <thead>
+                <tr>
+                  <th class="fl-account__th" scope="col">{{ 'customer.account.order_number' | t }}</th>
+                  <th class="fl-account__th" scope="col">{{ 'customer.account.date' | t }}</th>
+                  <th class="fl-account__th" scope="col">{{ 'customer.account.payment_status' | t }}</th>
+                  <th class="fl-account__th" scope="col">{{ 'customer.account.fulfillment_status' | t }}</th>
+                  <th class="fl-account__th fl-account__th--num" scope="col">{{ 'customer.account.total' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {%- for order in customer.orders -%}
+                  <tr class="fl-account__row">
+                    <th class="fl-account__cell" scope="row">
+                      <span class="fl-account__cell-label" aria-hidden="true">{{ 'customer.account.order_number' | t }}</span>
+                      <a href="{{ order.customer_url }}">{{ order.name }}</a>
+                    </th>
+                    <td class="fl-account__cell">
+                      <span class="fl-account__cell-label" aria-hidden="true">{{ 'customer.account.date' | t }}</span>
+                      {% render 'date-long', date: order.created_at %}
+                    </td>
+                    <td class="fl-account__cell">
+                      <span class="fl-account__cell-label" aria-hidden="true">{{ 'customer.account.payment_status' | t }}</span>
+                      {{ order.financial_status_label }}
+                    </td>
+                    <td class="fl-account__cell">
+                      <span class="fl-account__cell-label" aria-hidden="true">{{ 'customer.account.fulfillment_status' | t }}</span>
+                      {{ order.fulfillment_status_label }}
+                    </td>
+                    <td class="fl-account__cell fl-account__cell--num">
+                      <span class="fl-account__cell-label" aria-hidden="true">{{ 'customer.account.total' | t }}</span>
+                      {%- comment -%} Same currency format as sections/customer-order.liquid. {%- endcomment -%}
+                      {%- if settings.currency_code_enabled -%}
+                        {{ order.total_price | money_with_currency }}
+                      {%- else -%}
+                        {{ order.total_price | money }}
+                      {%- endif -%}
+                    </td>
+                  </tr>
+                {%- endfor -%}
+              </tbody>
+            </table>
+
+            {%- if paginate.pages > 1 -%}
+              <nav class="fl-account__pagination" aria-label="{{ 'general.pagination.nav_label' | t }}">
+                {%- if paginate.previous -%}
+                  <a href="{{ paginate.previous.url }}">{{ 'general.pagination.previous_page' | t }}</a>
+                {%- endif -%}
+                {%- if paginate.next -%}
+                  <a href="{{ paginate.next.url }}">{{ 'general.pagination.next_page' | t }}</a>
+                {%- endif -%}
+              </nav>
+            {%- endif -%}
+          {%- else -%}
+            <p class="fl-account__empty">{{ 'customer.account.no_orders' | t }}</p>
+            <a class="fl-btn" href="{{ routes.all_products_collection_url }}">{{ 'cart.general.continue_shopping' | t }}</a>
+          {%- endif -%}
+        {%- endpaginate -%}
+      </section>
+
+      <aside class="fl-account__side">
+        <h2 class="fl-account__subtitle">{{ 'customer.account.details' | t }}</h2>
+        {%- if customer.default_address -%}
+          <address class="fl-account__address">{{ customer.default_address | format_address }}</address>
+        {%- endif -%}
+        <a class="fl-btn fl-btn--secondary" href="{{ routes.account_addresses_url }}">
+          {{- 'customer.account.view_addresses' | t -}}
+        </a>
+        {%- liquid
+          # Withdrawal (EU right of withdrawal, online since 19 June 2026): the
+          # merchant's own page or form, or the refund policy when none is set.
+          assign withdrawal_url = section.settings.withdrawal_link
+          if withdrawal_url == blank and shop.refund_policy.body != blank
+            assign withdrawal_url = shop.refund_policy.url
+          endif
+        -%}
+        {%- if withdrawal_url != blank -%}
+          <p class="fl-account__withdrawal">
+            <a class="fl-account__link" href="{{ withdrawal_url }}">{{ 'general.footer.withdrawal' | t }}</a>
+          </p>
+        {%- endif -%}
+      </aside>
+    </div>
+  </div>
+</div>
+
+{% stylesheet %}
+  .fl-account__cols {
+    display: grid;
+    gap: 40px;
+  }
+
+  @media screen and (min-width: 990px) {
+    .fl-account__cols {
+      grid-template-columns: minmax(0, 1fr) 280px;
+      gap: 56px;
+    }
+  }
+
+  .fl-account__subtitle {
+    margin-bottom: 20px;
+    font-size: inherit;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  .fl-account__pagination {
+    display: flex;
+    gap: 20px;
+    margin-top: 28px;
+  }
+
+  /* Same 44px target as the collection pagination. */
+  .fl-account__pagination a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-account__pagination a {
+      min-height: 48px;
+    }
+  }
+
+  .fl-account__table {
+    width: 100%;
+    border-collapse: collapse;
+    border-top: 1px solid var(--color-line);
+  }
+
+  .fl-account__th {
+    padding: 12px 12px 12px 0;
+    font-size: var(--font-size-2xs);
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-align: start;
+    color: var(--color-muted);
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .fl-account__th--num {
+    text-align: end;
+  }
+
+  /* The card look of .fl-account__row (customer-styles) is for phones only. */
+  .fl-account__table .fl-account__row {
+    display: table-row;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .fl-account__table .fl-account__cell {
+    padding: 16px 12px 16px 0;
+    font-weight: inherit;
+    text-align: start;
+    vertical-align: top;
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .fl-account__table .fl-account__cell--num {
+    text-align: end;
+  }
+
+  .fl-account__table .fl-account__cell-label {
+    display: none;
+  }
+
+  .fl-account__withdrawal {
+    margin: 16px 0 0;
+  }
+
+  /* Phones: each order becomes a card, each value named by its column. */
+  @media screen and (max-width: 749px) {
+    .fl-account__table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+    }
+
+    .fl-account__table .fl-account__row,
+    .fl-account__table .fl-account__cell {
+      display: block;
+    }
+
+    .fl-account__table .fl-account__row {
+      margin-bottom: 12px;
+      padding: 16px;
+      border: 1px solid var(--color-line);
+      border-radius: var(--radius-card);
+    }
+
+    .fl-account__table .fl-account__cell {
+      padding: 4px 0;
+      border: 0;
+      text-align: start;
+    }
+
+    .fl-account__table .fl-account__cell-label {
+      display: block;
+    }
+  }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "t:names.account",
+  "tag": "section",
+  "settings": [
+    {
+      "type": "url",
+      "id": "withdrawal_link",
+      "label": "t:labels.withdrawal_link",
+      "info": "t:info.withdrawal_link"
+    }
+  ]
+}
+{% endschema %}

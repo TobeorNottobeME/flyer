@@ -1,0 +1,44 @@
+{% comment %}
+  FLYER — 404 (templates/404.json).
+{% endcomment %}
+
+<div class="fl-404">
+  <h1 class="fl-404__title">{{ '404.page.not_found_title' | t }}</h1>
+  <p class="fl-404__text">{{ '404.page.not_found_text' | t }}</p>
+  <a class="fl-btn" href="{{ routes.root_url }}">{{ '404.page.back_to_shopping' | t }}</a>
+</div>
+
+{% stylesheet %}
+  .fl-404 {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    /* The message fills the first screen, so the footer starts below the
+       fold: on a 1440x900 screen it began at 553px and its newsletter
+       consent paragraph (14,265px² of text) outgrew the title (13,245px²)
+       as the page's largest paint (2.0.0 measure). */
+    min-height: 100vh;
+    min-height: 100svh;
+    padding-block: 80px;
+    text-align: center;
+  }
+
+  .fl-404__title {
+    margin: 0;
+  }
+
+  .fl-404__text {
+    margin-bottom: 12px;
+    color: var(--color-muted);
+  }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "t:names.404_page",
+  "tag": "section",
+  "settings": []
+}
+{% endschema %}

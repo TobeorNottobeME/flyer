@@ -1,0 +1,728 @@
+{% doc %}
+  Full-screen search overlay (top sheet) with predictive search results.
+  Custom element <fl-search> asks the Predictive Search API for query
+  suggestions, products, collections, pages and articles, rendered by the
+  server in sections/predictive-search.liquid (Section Rendering API): the
+  texts, prices and images come from Liquid, nothing is formatted here.
+
+  Theme settings honoured:
+  - Search > Enable search suggestions — when off, no JSON request is ever
+    made and the overlay is just a field that submits to the search page.
+  - Search > Show vendor / Show price — what each product result shows.
+
+  Opening: any element with [data-search-open] anywhere in the document
+  opens the overlay (delegated click listener). Focus is trapped while
+  open; ESC, the close button, or the scrim close it.
+
+  No-JS fallback: the header's [data-search-open] trigger is a button that
+  is hidden without JS, where a real link to routes.search_url stands in;
+  the input lives in a GET form pointing to the search page.
+
+  @example
+  {% render 'search-overlay' %}
+{% enddoc %}
+
+{%- assign predictive = settings.predictive_search_enabled -%}
+
+<fl-search
+  class="fl-search"
+  data-search-url="{{ routes.search_url }}"
+  {% if predictive %}
+    data-predictive="true"
+    data-predictive-url="{{ routes.predictive_search_url }}"
+    data-label-loading="{{ 'accessibility.status.loading' | t }}"
+    data-label-error="{{ 'search.predictive.suggestions_error' | t }}"
+    data-label-retry="{{ 'search.predictive.retry_later' | t }}"
+  {% endif %}
+>
+  <div
+    class="fl-search__overlay"
+    id="FlSearchOverlay"
+    role="dialog"
+    aria-modal="true"
+    aria-label="{{ 'search.general.search_title' | t }}"
+    data-search-overlay
+    hidden
+  >
+    <div class="fl-search__scrim" data-search-close></div>
+    {%- comment -%}
+      .fl-popup wires this surface to the Popups theme settings (border,
+      radius, shadow), which previously drove nothing in the theme.
+    {%- endcomment -%}
+    <div class="fl-search__panel fl-popup" tabindex="-1">
+      <div class="fl-search__container">
+        {%- comment -%}
+          A visible label above the field: the placeholder only gives an
+          example and disappears as soon as the visitor types.
+        {%- endcomment -%}
+        <label class="fl-label fl-search__label" for="FlSearchOverlayInput">{{ 'search.general.field_label' | t }}</label>
+        <div class="fl-search__bar">
+          <form class="fl-search__form" action="{{ routes.search_url }}" method="get" role="search">
+            <svg class="fl-search__icon" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
+              <circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.5"/>
+              <path d="m13.5 13.5 3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+            <input
+              id="FlSearchOverlayInput"
+              class="fl-search__input"
+              type="search"
+              name="q"
+              data-search-input
+              placeholder="{{ 'search.general.input_placeholder' | t }}"
+              {% if predictive %}
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded="false"
+                aria-controls="FlSearchResults"
+              {% endif %}
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              enterkeyhint="search"
+            >
+            <button type="button" class="fl-search__clear" data-search-clear>
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
+                <path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <span class="visually-hidden">{{ 'search.general.clear_button' | t }}</span>
+            </button>
+            {%- comment -%}
+              Always a visible way to submit, right beside the field, with or
+              without suggestions: touch keyboards do not all show a Go key.
+            {%- endcomment -%}
+            <button type="submit" class="fl-search__submit">
+              {{- 'search.general.submit_button' | t -}}
+            </button>
+          </form>
+          <button type="button" class="fl-search__close" data-search-close>
+            {{ 'accessibility.dialog.close_button' | t }}
+          </button>
+        </div>
+
+        {%- if predictive -%}
+          <p class="fl-search__status" data-search-status role="status" aria-live="polite"></p>
+          <div
+            class="fl-search__groups"
+            id="FlSearchResults"
+            role="listbox"
+            aria-label="{{ 'search.predictive.suggestions' | t }}"
+            data-search-results
+          ></div>
+          <a class="fl-search__viewall" data-search-viewall href="{{ routes.search_url }}" hidden>
+            {{- 'search.predictive.view_all' | t -}}
+          </a>
+        {%- endif -%}
+      </div>
+    </div>
+  </div>
+</fl-search>
+
+{% stylesheet %}
+  .fl-search {
+    display: contents;
+  }
+
+  .fl-search__overlay {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-index-drawer);
+  }
+
+  .fl-search__overlay[hidden] {
+    display: none;
+  }
+
+  .fl-search__scrim {
+    position: absolute;
+    inset: 0;
+    background: rgb(0 0 0 / 40%);
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+
+  .fl-search__overlay.is-open .fl-search__scrim {
+    opacity: 1;
+  }
+
+  /* Background, border and shadow come from .fl-popup (Popups theme settings).
+     The panel drops from the very top of the viewport, so its top corners stay
+     square whatever radius the merchant picks. */
+  .fl-search__panel {
+    position: relative;
+    max-height: 88dvh;
+    overflow-y: auto;
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+    opacity: 0;
+    transform: translateY(-10px);
+    transition: opacity 0.25s ease, transform 0.25s ease;
+  }
+
+  .fl-search__overlay.is-open .fl-search__panel {
+    opacity: 1;
+    transform: none;
+  }
+
+  .fl-search__container {
+    max-width: var(--page-width);
+    margin-inline: auto;
+    padding: 24px var(--page-margin) 36px;
+  }
+
+  .fl-label.fl-search__label {
+    margin-bottom: 4px;
+  }
+
+  .fl-search__bar {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .fl-search__form {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    border-bottom: 1px solid var(--color-ink);
+  }
+
+  /* The field has no border of its own: the line belongs to the form. The
+     thickening on focus is a bonus — the visible indicator is the theme's own
+     2px ring, which this field used to remove. */
+  .fl-search__form:focus-within {
+    box-shadow: 0 1px 0 var(--color-ink);
+  }
+
+  .fl-search__icon {
+    flex: 0 0 auto;
+    color: var(--color-muted);
+  }
+
+  .fl-search__input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 48px;
+    padding: 8px 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-ink);
+    font-size: var(--font-size-2xl);
+  }
+
+  .fl-search__input::placeholder {
+    color: var(--color-muted);
+  }
+
+  .fl-search__input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .fl-search__clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-muted);
+    cursor: pointer;
+  }
+
+  @media (hover: hover) {
+    .fl-search__clear:hover {
+      color: var(--color-ink);
+    }
+  }
+
+  .fl-search__form:has(:where(.fl-search__input):placeholder-shown) .fl-search__clear {
+    visibility: hidden;
+  }
+
+  .fl-search__close,
+  .fl-search__submit {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 8px 4px;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+    cursor: pointer;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-search__close,
+    .fl-search__submit {
+      min-height: 48px;
+    }
+  }
+
+  @media (hover: hover) {
+    .fl-search__close:hover,
+    .fl-search__submit:hover {
+      color: var(--color-ink);
+    }
+  }
+
+  .fl-search__submit {
+    padding-inline: 8px;
+    font-weight: 500;
+    color: var(--color-ink);
+  }
+
+  .fl-search__status {
+    margin: 16px 0 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+  }
+
+  .fl-search__status:empty {
+    display: none;
+  }
+
+  
+
+  
+
+  
+
+  
+
+  
+
+  
+
+  
+
+  
+
+  
+
+  
+
+  
+
+  /* The whole title, always (Theme Store): a long one wraps. */
+  
+
+  /* The suggestion picked with the arrow keys (aria-activedescendant): focus
+     stays in the field, so the ring is drawn here. */
+  
+
+  
+
+  
+
+  
+
+  .fl-search__viewall {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-top: 20px;
+    color: var(--color-ink);
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-search__viewall {
+      min-height: 48px;
+    }
+  }
+
+  .fl-search__viewall[hidden] {
+    display: none;
+  }
+
+  @media (max-width: 749px) {
+    .fl-search__container {
+      padding: 16px var(--page-margin) 28px;
+    }
+
+    .fl-search__groups {
+      gap: 24px;
+    }
+
+    .fl-search__input {
+      font-size: var(--font-size-lg);
+    }
+  }
+
+  .fl-search__groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 28px 40px;
+    margin-top: 24px;
+  }
+
+  .fl-search__groups:empty {
+    display: none;
+    margin: 0;
+  }
+{% endstylesheet %}
+
+{% javascript %}
+  class FlSearch extends HTMLElement {
+    connectedCallback() {
+      // Listeners set here are removed together on disconnect, so a
+      // re-inserted element never stacks a second copy of them.
+      if (this.flListeners) this.flListeners.abort();
+      this.flListeners = new AbortController();
+      this.flSignal = this.flListeners.signal;
+      this.overlay = this.querySelector('[data-search-overlay]');
+      this.input = this.querySelector('[data-search-input]');
+      this.results = this.querySelector('[data-search-results]');
+      this.status = this.querySelector('[data-search-status]');
+      this.viewAll = this.querySelector('[data-search-viewall]');
+      this.lastFocus = null;
+      this.controller = null;
+      this.debounceId = null;
+
+      // Theme setting: Search > Enable search suggestions. When off, the
+      // element never touches the JSON API and the form submits normally.
+      this.predictive = this.dataset.predictive === 'true';
+
+      // Both come from the routes object (locale- and market-aware); the
+      // predictive one is only written, and only read, when predictive is on.
+      this.predictiveUrl = this.dataset.predictiveUrl;
+      this.searchUrl = this.dataset.searchUrl;
+      // Every text is translated in Liquid and read here; none is written
+      // in the script, so nothing shows in another language.
+      this.labels = {
+        loading: this.dataset.labelLoading || '',
+        error: this.dataset.labelError || '',
+        retry: this.dataset.labelRetry || ''
+      };
+      this.retryAfter = 0;
+      this.activeIndex = -1;
+
+      this._onDocClick = (event) => {
+        const opener = event.target && event.target.closest ? event.target.closest('[data-search-open]') : null;
+        if (opener) {
+          event.preventDefault();
+          this.open(opener);
+        }
+      };
+      document.addEventListener('click', this._onDocClick, { signal: this.flSignal });
+
+      // The open search field of the header (750px and up): with suggestions
+      // on, the first letters typed there open this dialog, carried into its
+      // field, where the suggestions follow.
+      this._onInlineInput = (event) => {
+        const field = event.target && event.target.closest ? event.target.closest('[data-search-inline]') : null;
+        if (!field || !this.predictive || !this.input || this.isOpen()) return;
+        this.open(field);
+        this.input.value = field.value;
+        this.typed = field.value;
+        const end = this.input.value.length;
+        this.input.setSelectionRange(end, end);
+        this.search(this.input.value.trim());
+      };
+      document.addEventListener('input', this._onInlineInput, { signal: this.flSignal });
+
+      this.querySelectorAll('[data-search-close]').forEach((el) => {
+        el.addEventListener('click', () => this.close(), { signal: this.flSignal });
+      });
+
+      const clearBtn = this.querySelector('[data-search-clear]');
+      if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+          this.input.value = '';
+          this.renderEmpty();
+          this.input.focus();
+        }, { signal: this.flSignal });
+      }
+
+      // Bound on document only while the overlay is open: a click on a
+      // non-interactive part of the panel moves focus to <body>, which is
+      // outside <fl-search>, so an element-level listener stopped seeing
+      // ESC and Tab entirely.
+      this._onKeydown = (event) => {
+        if (!this.isOpen()) return;
+        // A modal <dialog> opened above the search (quick view, menu) owns the
+        // keyboard until it closes: pulling the focus back here from the top
+        // layer cannot work, so Tab would be cancelled with nowhere to go.
+        if (this.coveredByDialog()) return;
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          this.close();
+        } else if (event.key === 'Tab') {
+          this.trapFocus(event);
+        }
+      };
+
+      // Focus that lands on the page beneath the open search — a dialog that
+      // opened above it closed and gave the focus back to its own opener,
+      // under the search — comes back into the search field.
+      this._onFocusIn = (event) => {
+        if (!this.overlay || !this.overlay.classList.contains('is-open')) return;
+        if (this.coveredByDialog() || this.overlay.contains(event.target)) return;
+        const target = this.input || this.overlay.querySelector('a[href], button:not([disabled]), input:not([disabled])');
+        if (target) target.focus({ preventScroll: true });
+      };
+
+      if (this.input && this.predictive) {
+        // Combobox: focus stays in the field, the arrows move the active
+        // suggestion (aria-activedescendant) and Enter follows it.
+        this.input.addEventListener('keydown', (event) => {
+          const options = this.options();
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            if (!options.length) return;
+            event.preventDefault();
+            if (event.key === 'ArrowDown') {
+              this.setActive((this.activeIndex + 1) % options.length);
+            } else {
+              this.setActive(this.activeIndex <= 0 ? options.length - 1 : this.activeIndex - 1);
+            }
+          } else if (event.key === 'Enter' && this.activeIndex > -1 && options[this.activeIndex]) {
+            event.preventDefault();
+            options[this.activeIndex].click();
+          }
+        }, { signal: this.flSignal });
+        this.input.addEventListener('input', () => {
+          this.typed = this.input.value;
+          clearTimeout(this.debounceId);
+          this.debounceId = setTimeout(() => this.search(this.input.value.trim()), 250);
+        }, { signal: this.flSignal });
+      }
+    }
+
+    disconnectedCallback() {
+
+      if (this.flListeners) this.flListeners.abort();
+      document.removeEventListener('click', this._onDocClick);
+      document.removeEventListener('keydown', this._onKeydown);
+      document.removeEventListener('focusin', this._onFocusIn, true);
+      document.documentElement.style.overflow = '';
+    }
+
+    isOpen() {
+      return this.overlay && !this.overlay.hidden;
+    }
+
+    open(opener) {
+      if (!this.overlay || this.isOpen()) return;
+      // One layer at a time: a modal <dialog> still open (the menu drawer, the
+      // quick view) sits in the top layer, over this search, and keeps the
+      // focus and Escape to itself. It closes first, giving the focus back to
+      // its opener; the search then takes the focus.
+      this.closeModalDialogs();
+      this.lastFocus = opener || document.activeElement;
+      document.addEventListener('keydown', this._onKeydown);
+      document.addEventListener('focusin', this._onFocusIn, true);
+      this.overlay.hidden = false;
+      void this.overlay.offsetWidth;
+      this.overlay.classList.add('is-open');
+      document.documentElement.style.overflow = 'hidden';
+      document.querySelectorAll('[data-search-open]').forEach((btn) => {
+        btn.setAttribute('aria-expanded', 'true');
+      });
+      if (this.input) {
+        this.input.focus();
+        this.input.select();
+      }
+      // Back (button or gesture) closes the search instead of leaving the
+      // page: the shared overlay-history snippet adds the entry and its
+      // popstate listener calls close().
+      if (window.flHistory) window.flHistory.open('search', () => this.close());
+    }
+
+    // keepHistory: a suggestion was followed, the page is leaving; going back
+    // to take the entry off would cancel that navigation.
+    close(keepHistory) {
+      if (!this.overlay || !this.isOpen()) return;
+      if (window.flHistory && keepHistory !== true) window.flHistory.close('search');
+      document.removeEventListener('keydown', this._onKeydown);
+      document.removeEventListener('focusin', this._onFocusIn, true);
+      this.overlay.classList.remove('is-open');
+      document.documentElement.style.overflow = '';
+      document.querySelectorAll('[data-search-open]').forEach((btn) => {
+        btn.setAttribute('aria-expanded', 'false');
+      });
+      const hide = () => {
+        this.overlay.hidden = true;
+        this.overlay.removeEventListener('transitionend', hide);
+      };
+      this.overlay.addEventListener('transitionend', hide);
+      setTimeout(() => {
+        if (!this.overlay.classList.contains('is-open')) this.overlay.hidden = true;
+      }, 400);
+      if (this.lastFocus && this.lastFocus.focus) this.lastFocus.focus();
+    }
+
+    // Closes the modal <dialog> elements open outside the search; a non-modal
+    // one (a third-party banner) is left alone.
+    closeModalDialogs() {
+      for (const dialog of document.querySelectorAll('dialog[open]')) {
+        if (this.overlay.contains(dialog) || typeof dialog.close !== 'function') continue;
+        let modal = true;
+        try {
+          modal = dialog.matches(':modal');
+        } catch {
+          // A browser without :modal: an open <dialog> is taken as modal.
+        }
+        if (modal) dialog.close();
+      }
+    }
+
+    // Only a modal dialog sits in the top layer, out of reach of focus(); a
+    // non-modal one (a third-party banner) leaves the trap armed.
+    coveredByDialog() {
+      for (const dialog of document.querySelectorAll('dialog[open]')) {
+        if (this.overlay.contains(dialog)) continue;
+        try {
+          if (dialog.matches(':modal')) return true;
+        } catch {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    trapFocus(event) {
+      const nodes = this.overlay.querySelectorAll('a[href], button:not([disabled]), input:not([disabled])');
+      const focusables = Array.prototype.filter.call(nodes, (el) => el.getClientRects().length > 0);
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      // Focus fell outside the dialog (e.g. onto <body>): pull it back in
+      // instead of letting Tab reach the page behind the modal.
+      if (!this.overlay.contains(document.activeElement)) {
+        event.preventDefault();
+        if (event.shiftKey) {
+          last.focus();
+        } else {
+          first.focus();
+        }
+        return;
+      }
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    setStatus(message) {
+      if (this.status) this.status.textContent = message || '';
+    }
+
+    renderEmpty() {
+      if (this.results) this.results.innerHTML = '';
+      this.setStatus('');
+      if (this.viewAll) this.viewAll.hidden = true;
+      this.setExpanded(false);
+    }
+
+    options() {
+      return this.results ? Array.from(this.results.querySelectorAll('[role="option"]')) : [];
+    }
+
+    setExpanded(expanded) {
+      if (!this.input) return;
+      this.input.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      if (!expanded) this.setActive(-1);
+    }
+
+    setActive(index) {
+      const options = this.options();
+      this.activeIndex = index;
+      options.forEach((option, i) => {
+        const active = i === index;
+        option.setAttribute('aria-selected', active ? 'true' : 'false');
+        option.classList.toggle('is-active', active);
+        if (active) option.scrollIntoView({ block: 'nearest' });
+      });
+      if (!this.input) return;
+      // The active suggestion is copied into the field; back on no option,
+      // the field gets back what the visitor typed.
+      if (index > -1 && options[index]) {
+        this.input.setAttribute('aria-activedescendant', options[index].id);
+        this.input.value = options[index].getAttribute('data-text') || options[index].textContent.trim();
+      } else {
+        this.input.removeAttribute('aria-activedescendant');
+        if (typeof this.typed === 'string' && this.input.value !== this.typed) this.input.value = this.typed;
+      }
+    }
+
+    async search(query) {
+      if (!this.predictive) return;
+      // Abort first, unconditionally: bailing out early on a short query used to
+      // leave the previous request in flight, so stale results landed after the
+      // field was cleared.
+      if (this.controller) this.controller.abort();
+      if (!query || query.length < 2) {
+        this.renderEmpty();
+        return;
+      }
+      // After a 429, Shopify says when to come back (Retry-After): no request
+      // is sent before then, so the field never fires a burst of refusals.
+      if (Date.now() < this.retryAfter) {
+        this.setStatus(this.labels.retry);
+        return;
+      }
+      this.controller = new AbortController();
+      this.setStatus(this.labels.loading);
+      const url = new URL(this.predictiveUrl, window.location.origin);
+      url.searchParams.set('q', query);
+      url.searchParams.set('resources[type]', 'query,product,collection,page,article');
+      // Two per type over the five types: ten suggestions at most, the most
+      // a list can hold before it stops helping (Baymard).
+      url.searchParams.set('resources[limit]', '2');
+      url.searchParams.set('resources[limit_scope]', 'each');
+      url.searchParams.set('resources[options][unavailable_products]', 'last');
+      url.searchParams.set('section_id', 'predictive-search');
+      try {
+        const res = await fetch(url.toString(), { signal: this.controller.signal });
+        if (!res.ok) {
+          // 429: Shopify says when to come back (Retry-After). Every refusal
+          // (422, 417, 429, 5xx) ends in the catch below, which says so.
+          if (res.status === 429) {
+            const wait = parseInt(res.headers.get('Retry-After'), 10);
+            this.retryAfter = Date.now() + (Number.isNaN(wait) ? 5 : wait) * 1000;
+          }
+          throw new Error('HTTP ' + res.status);
+        }
+        const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+        this.render(doc, query);
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        // Said in the status region (role=status) and the field stays usable:
+        // Enter still submits the full search.
+        this.renderEmpty();
+        this.setStatus(Date.now() < this.retryAfter ? this.labels.retry : this.labels.error);
+      }
+    }
+
+    render(doc, query) {
+      if (!this.results) return;
+      const status = doc.querySelector('[data-predictive-status]');
+      const fresh = doc.querySelector('[data-predictive-results]');
+      this.results.innerHTML = fresh ? fresh.innerHTML : '';
+      this.setStatus(status ? status.textContent.trim() : '');
+      const found = this.options().length > 0;
+      this.options().forEach((option) => {
+        option.addEventListener('click', () => this.close(true));
+      });
+      this.setExpanded(found);
+      if (this.viewAll) {
+        const all = new URL(this.searchUrl, window.location.origin);
+        all.searchParams.set('q', query);
+        this.viewAll.href = all.pathname + all.search;
+        this.viewAll.hidden = !found;
+      }
+    }
+  }
+
+  if (!customElements.get('fl-search')) customElements.define('fl-search', FlSearch);
+{% endjavascript %}

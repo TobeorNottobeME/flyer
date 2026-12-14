@@ -1,0 +1,385 @@
+{% comment %}
+  FLYER — Order detail (templates/customers/order.json).
+{% endcomment %}
+
+{% render 'customer-styles' %}
+
+{%- liquid
+  # Theme setting: Currency format > Show currency codes. Liquid has no dynamic
+  # filter name, so every amount on this page is resolved through an if, the
+  # same way the cart page does it.
+  if settings.currency_code_enabled
+    assign order_subtotal = order.line_items_subtotal_price | money_with_currency
+    assign order_shipping = order.shipping_price | money_with_currency
+    assign order_tax = order.tax_price | money_with_currency
+    assign order_total = order.total_price | money_with_currency
+  else
+    assign order_subtotal = order.line_items_subtotal_price | money
+    assign order_shipping = order.shipping_price | money
+    assign order_tax = order.tax_price | money
+    assign order_total = order.total_price | money
+  endif
+-%}
+
+<div class="fl-account">
+  <div class="fl-account__inner fl-account__inner--wide">
+    <a class="fl-account__back" href="{{ routes.account_url }}">
+      {{- 'customer.addresses.back_to_account' | t -}}
+    </a>
+
+    <div class="fl-account__head">
+      <h1 class="fl-account__title">{{ 'customer.order.order_title' | t: name: order.name }}</h1>
+      <p class="fl-account__subtext">
+        {%- capture order_date -%}{%- render 'date-long', date: order.created_at -%}{%- endcapture -%}
+        {{ 'customer.order.date_html' | t: date: order_date }}
+      </p>
+      {%- if order.cancelled -%}
+        {%- capture cancelled_date -%}{%- render 'date-long', date: order.cancelled_at -%}{%- endcapture -%}
+        <p class="fl-form-status" role="status">
+          {{ 'customer.order.cancelled_html' | t: date: cancelled_date }}
+          {%- if order.cancel_reason -%}
+            <br>{{ 'customer.order.cancelled_reason' | t: reason: order.cancel_reason_label }}
+          {%- endif -%}
+        </p>
+      {%- endif -%}
+    </div>
+
+    {%- comment -%}
+      A data table (caption, column headers), not rows of div: a screen reader
+      reads each amount with its column. Each line shows its unit price, its
+      own discounts and its subscription plan.
+    {%- endcomment -%}
+    <table class="fl-order__table">
+      <caption class="visually-hidden">{{ 'customer.order.order_title' | t: name: order.name }}</caption>
+      <thead>
+        <tr>
+          <th class="fl-order__th" scope="col">{{ 'customer.order.product' | t }}</th>
+          <th class="fl-order__th fl-order__th--num" scope="col">{{ 'customer.order.price' | t }}</th>
+          <th class="fl-order__th fl-order__th--num" scope="col">{{ 'customer.order.quantity' | t }}</th>
+          <th class="fl-order__th fl-order__th--num" scope="col">{{ 'customer.order.total' | t }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {%- for line_item in order.line_items -%}
+          {%- liquid
+            if settings.currency_code_enabled
+              assign line_amount = line_item.final_line_price | money_with_currency
+              assign line_original = line_item.original_line_price | money_with_currency
+              assign unit_amount = line_item.final_price | money_with_currency
+              assign unit_original = line_item.original_price | money_with_currency
+              assign measure_amount = line_item.unit_price | money_with_currency
+            else
+              assign line_amount = line_item.final_line_price | money
+              assign line_original = line_item.original_line_price | money
+              assign unit_amount = line_item.final_price | money
+              assign unit_original = line_item.original_price | money
+              assign measure_amount = line_item.unit_price | money
+            endif
+            assign alt_img = line_item.image.alt | default: line_item.title
+          -%}
+          <tr class="fl-order__line">
+            <td>
+              <div class="fl-order__product">
+              <div class="fl-order__media">
+                {%- if line_item.image -%}
+                  {{
+                    line_item.image
+                    | image_url: width: 200
+                    | image_tag: widths: '100, 200', sizes: '80px', alt: alt_img, loading: 'lazy'
+                  }}
+                {%- endif -%}
+              </div>
+              <div class="fl-order__info">
+                <a href="{{ line_item.product.url }}">{{ line_item.title | escape }}</a>
+                {%- unless line_item.product.has_only_default_variant -%}
+                  <span class="fl-order__meta">{{ line_item.variant.title | escape }}</span>
+                {%- endunless -%}
+                {%- if line_item.selling_plan_allocation -%}
+                  <span class="fl-order__meta">{{ line_item.selling_plan_allocation.selling_plan.name | escape }}</span>
+                {%- endif -%}
+                {%- if line_item.sku != blank -%}
+                  <span class="fl-order__meta">{{ 'customer.order.sku_value' | t: sku: line_item.sku }}</span>
+                {%- endif -%}
+                {%- if line_item.line_level_discount_allocations.size > 0 -%}
+                  <ul class="fl-order__discounts" role="list">
+                    {%- for allocation in line_item.line_level_discount_allocations -%}
+                      {%- liquid
+                        if settings.currency_code_enabled
+                          assign allocation_amount = allocation.amount | money_with_currency
+                        else
+                          assign allocation_amount = allocation.amount | money
+                        endif
+                        assign allocation_title = allocation.discount_application.title | escape
+                      -%}
+                      <li>{{ 'customer.order.line_discount_html' | t: title: allocation_title, amount: allocation_amount }}</li>
+                    {%- endfor -%}
+                  </ul>
+                {%- endif -%}
+                {%- if line_item.fulfillment -%}
+                  {%- capture fulfilled_date -%}{%- render 'date-long', date: line_item.fulfillment.created_at -%}{%- endcapture -%}
+                  <span class="fl-order__meta">
+                    {{ 'customer.order.fulfilled_at_html' | t: date: fulfilled_date }}
+                    {%- if line_item.fulfillment.tracking_url %}
+                      <a href="{{ line_item.fulfillment.tracking_url }}">
+                        {{- 'customer.order.track_shipment' | t -}}
+                        <span class="visually-hidden">, {{ line_item.title | escape }}</span>
+                      </a>
+                    {%- endif -%}
+                  </span>
+                {%- endif -%}
+              </div>
+              </div>
+            </td>
+            <td class="fl-order__num">
+              <span class="fl-account__cell-label" aria-hidden="true">{{ 'customer.order.price' | t }}</span>
+              {%- if line_item.original_price != line_item.final_price -%}
+                <s class="fl-order__compare">
+                  <span class="visually-hidden">{{ 'products.card.regular_price' | t }}</span>
+                  {{- unit_original -}}
+                </s>
+                <span class="visually-hidden">{{ 'products.card.sale_price' | t }}</span>
+              {%- endif -%}
+              {{ unit_amount }}
+              {%- if line_item.unit_price_measurement -%}
+                {% render 'unit-price', price: measure_amount, measurement: line_item.unit_price_measurement, class: 'fl-order__meta fl-order__unit' %}
+              {%- endif -%}
+            </td>
+            <td class="fl-order__num">
+              <span class="fl-account__cell-label" aria-hidden="true">{{ 'customer.order.quantity' | t }}</span>
+              {{ line_item.quantity }}
+            </td>
+            <td class="fl-order__num">
+              <span class="fl-account__cell-label" aria-hidden="true">{{ 'customer.order.total' | t }}</span>
+              {%- if line_item.original_line_price != line_item.final_line_price -%}
+                <s class="fl-order__compare">
+                  <span class="visually-hidden">{{ 'products.card.regular_price' | t }}</span>
+                  {{- line_original -}}
+                </s>
+                <span class="visually-hidden">{{ 'products.card.sale_price' | t }}</span>
+              {%- endif -%}
+              {{ line_amount }}
+            </td>
+          </tr>
+        {%- endfor -%}
+      </tbody>
+    </table>
+
+    <div class="fl-order__foot">
+      <div class="fl-order__addresses">
+        {%- if order.billing_address -%}
+          <div>
+            <h2 class="fl-order__addr-title">{{ 'customer.order.billing_address' | t }}</h2>
+            <address class="fl-account__address">{{ order.billing_address | format_address }}</address>
+          </div>
+        {%- endif -%}
+        {%- if order.shipping_address -%}
+          <div>
+            <h2 class="fl-order__addr-title">{{ 'customer.order.shipping_address' | t }}</h2>
+            <address class="fl-account__address">{{ order.shipping_address | format_address }}</address>
+          </div>
+        {%- endif -%}
+      </div>
+
+      <div class="fl-order__totals">
+        <div class="fl-order__total-row">
+          <span>{{ 'customer.order.subtotal' | t }}</span>
+          <span>{{ order_subtotal }}</span>
+        </div>
+        {%- for discount_application in order.cart_level_discount_applications -%}
+          {%- liquid
+            if settings.currency_code_enabled
+              assign discount_amount = discount_application.total_allocated_amount | money_with_currency
+            else
+              assign discount_amount = discount_application.total_allocated_amount | money
+            endif
+          -%}
+          <div class="fl-order__total-row">
+            <span>{{ 'cart.summary.discount_named' | t: title: discount_application.title }}</span>
+            <span>-{{ discount_amount }}</span>
+          </div>
+        {%- endfor -%}
+        <div class="fl-order__total-row">
+          <span>{{ 'customer.order.shipping' | t }}</span>
+          <span>{{ order_shipping }}</span>
+        </div>
+        <div class="fl-order__total-row">
+          <span>{{ 'customer.order.tax' | t }}</span>
+          <span>{{ order_tax }}</span>
+        </div>
+        <div class="fl-order__total-row fl-order__total-row--grand">
+          <span>{{ 'customer.order.total' | t }}</span>
+          <span>{{ order_total }}</span>
+        </div>
+        <div class="fl-order__total-row">
+          <span>{{ 'customer.order.payment_status' | t }}</span>
+          <span>{{ order.financial_status_label }}</span>
+        </div>
+        <div class="fl-order__total-row">
+          <span>{{ 'customer.order.fulfillment_status' | t }}</span>
+          <span>{{ order.fulfillment_status_label }}</span>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+{% stylesheet %}
+  .fl-order__table {
+    width: 100%;
+    border-collapse: collapse;
+    border-top: 1px solid var(--color-line);
+  }
+
+  .fl-order__th {
+    padding: 12px 0;
+    font-size: var(--font-size-2xs);
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-align: start;
+    text-transform: uppercase;
+    color: var(--color-muted);
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .fl-order__th--num,
+  .fl-order__num {
+    text-align: end;
+  }
+
+  .fl-order__line td {
+    padding: 20px 0 20px 20px;
+    vertical-align: top;
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .fl-order__line td:first-child {
+    padding-inline-start: 0;
+  }
+
+  .fl-order__product {
+    display: grid;
+    grid-template-columns: 80px minmax(0, 1fr);
+    gap: 12px 20px;
+  }
+
+  .fl-order__num .fl-account__cell-label {
+    display: none;
+  }
+
+  .fl-order__compare {
+    display: block;
+    color: var(--color-muted);
+  }
+
+  .fl-order__unit {
+    display: block;
+  }
+
+  .fl-order__discounts {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+  }
+
+  /* Phones: each line becomes a card, the numbers named by their column. */
+  @media screen and (max-width: 749px) {
+    .fl-order__table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+    }
+
+    .fl-order__line,
+    .fl-order__line td {
+      display: block;
+    }
+
+    .fl-order__line {
+      padding: 16px 0;
+      border-bottom: 1px solid var(--color-line);
+    }
+
+    .fl-order__line td {
+      padding: 8px 0;
+      border: 0;
+      text-align: start;
+    }
+
+    .fl-order__product {
+      grid-template-columns: 64px minmax(0, 1fr);
+    }
+
+    .fl-order__num .fl-account__cell-label {
+      display: block;
+    }
+  }
+
+  .fl-order__media img {
+    width: 100%;
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+  }
+
+  .fl-order__info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .fl-order__meta {
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+  }
+
+  .fl-order__foot {
+    display: grid;
+    gap: 40px;
+    margin-top: 40px;
+  }
+
+  @media screen and (min-width: 990px) {
+    .fl-order__foot {
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 56px;
+    }
+  }
+
+  .fl-order__addresses {
+    display: grid;
+    gap: 28px;
+  }
+
+  .fl-order__addr-title {
+    margin-bottom: 8px;
+    font-size: var(--font-size-2xs);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  .fl-order__total-row {
+    display: flex;
+    gap: 20px;
+    justify-content: space-between;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .fl-order__total-row--grand {
+    font-weight: 600;
+  }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "t:names.order",
+  "tag": "section",
+  "settings": []
+}
+{% endschema %}

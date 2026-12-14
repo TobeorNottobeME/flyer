@@ -1,0 +1,530 @@
+{%- liquid
+  assign heading_lines = section.settings.heading | escape | newline_to_br | split: '<br />'
+
+  # The title is set very large for short lines. A longer line (another
+  # language, a merchant's own heading) wrapped into two or three rows each and
+  # pushed the buttons below the fold, so the size steps down with the longest
+  # line of the heading.
+  assign hero_longest = 0
+  assign raw_lines = section.settings.heading | newline_to_br | split: '<br />'
+  for raw_line in raw_lines
+    assign raw_len = raw_line | strip | size
+    if raw_len > hero_longest
+      assign hero_longest = raw_len
+    endif
+  endfor
+  assign title_size_class = ''
+  if hero_longest > 22
+    assign title_size_class = ' fl-hero__title--xlong'
+  elsif hero_longest > 13
+    assign title_size_class = ' fl-hero__title--long'
+  endif
+  assign btn_1_href = section.settings.button_link | default: routes.all_products_collection_url
+  # The second button is a secondary destination (a page, a lookbook), so it
+  # only shows once it has a link. Falling back to the catalogue sent "Our
+  # story" to the product list on a fresh install, and shipping a demo page
+  # link in the template would have sent it to a 404 on most stores.
+  assign btn_2_href = section.settings.button_link_2
+  assign has_btn_2 = false
+  if section.settings.button_label_2 != blank and btn_2_href != blank
+    assign has_btn_2 = true
+  endif
+-%}
+
+<div
+  class="fl-hero fl-hero--{{ section.settings.height }} fl-hero--img-{{ section.settings.image_position }} full-width color-{{ section.settings.color_scheme }}"
+>
+  {%- comment -%} Image first or last in the markup, as on screen (no CSS order). {%- endcomment -%}
+  {%- capture media_html -%}
+  <div class="fl-hero__media fl-media">
+    {%- if section.settings.image -%}
+      {%- liquid
+        # Up to the 3rd section (and outside the template order) this image
+        # may be the largest paint: it is never lazy there. High priority is
+        # kept for the first section, so it does not compete lower down.
+        assign hero_load = 'eager'
+        assign hero_priority = 'auto'
+        assign hero_preload = false
+        if section.index > 3
+          assign hero_load = 'lazy'
+        endif
+        # First section: also announced in a Link header (preload), so the
+        # request starts with the response instead of waiting for the parser to
+        # reach the image past the head (load delay 1519 ms of a 3261 ms LCP
+        # on a phone).
+        if section.index == 1 or section.index == nil
+          assign hero_priority = 'high'
+          assign hero_preload = true
+        endif
+        # The section is full width, so there is no page margin to deduct.
+        # Above 989px the grid is 3fr 2fr, hence 60vw. On a short screen the
+        # CSS below switches to 1fr 1fr from 560px up (side by side, the title
+        # and the buttons stay above the fold), and the picture then fills half
+        # the screen: that condition comes first, or a laptop in landscape
+        # fetches a file twice the width it shows.
+        assign hero_sizes = '(max-height: 620px) and (min-width: 560px) 50vw, (max-width: 989px) 100vw, 60vw'
+        # Six widths, each close to a common screen: 750 for a phone at
+        # 412 px and 1.75 (721 px needed), 1100 at 2.625, 1300 for 390 to
+        # 430 px at 3; 900, 1300, 1800 and 2400 for 60vw of a 1440 or 1920
+        # screen at 1 and 2. With 600 and 900 only, a phone at 412 px took
+        # the 900 file for 721 px shown (Lighthouse, 11/12/2026: 20 KiB too
+        # many on the largest paint of the home page).
+      -%}
+      {{
+        section.settings.image
+        | image_url: width: 2400
+        | image_tag:
+          widths: '750, 900, 1100, 1300, 1800, 2400',
+          sizes: hero_sizes,
+          class: 'fl-hero__img',
+          alt: section.settings.image.alt,
+          loading: hero_load,
+          fetchpriority: hero_priority,
+          preload: hero_preload
+      }}
+    {%- else -%}
+      {{ 'lifestyle-1' | placeholder_svg_tag: 'fl-hero__img fl-hero__img--placeholder' | replace: '<svg ', '<svg aria-hidden="true" focusable="false" ' }}
+    {%- endif -%}
+  </div>
+  {%- endcapture -%}
+  {%- unless section.settings.image_position == 'right' -%}{{ media_html }}{%- endunless -%}
+
+  <div class="fl-hero__body">
+    {%- if section.settings.eyebrow != blank -%}
+      <span class="fl-eyebrow fl-hero__eyebrow">{{ section.settings.eyebrow | escape }}</span>
+      <span class="fl-hero__rule" aria-hidden="true"></span>
+    {%- endif -%}
+
+    {%- if section.settings.heading != blank -%}
+      {%- comment -%}
+        h2 by default: the section can be added to any page, which already
+        has its own h1. The home page sets it to h1 (templates/index.json).
+      {%- endcomment -%}
+      {%- assign heading_tag = section.settings.heading_tag | default: 'h2' -%}
+      <{{ heading_tag }} class="fl-hero__title{{ title_size_class }}">
+        {%- for line in heading_lines -%}
+          {%- assign line_text = line | strip -%}
+          {%- if line_text != blank -%}
+            {%- comment -%}
+              The trailing space is load-bearing: each line is its own block
+              span and, without a separating text node, the accessible name of
+              the H1 reads the lines glued together ("lines,made to last").
+            {%- endcomment -%}
+            <span class="fl-hero__ln"><span>{{ line_text }}</span></span>{{ ' ' }}
+          {%- endif -%}
+        {%- endfor -%}
+      </{{ heading_tag }}>
+    {%- endif -%}
+
+    {%- if section.settings.text != blank -%}
+      <div class="fl-hero__text">{{ section.settings.text }}</div>
+    {%- endif -%}
+
+    {%- if section.settings.button_label != blank or has_btn_2 -%}
+      <div class="fl-hero__btns">
+        {%- if section.settings.button_label != blank -%}
+          <a class="fl-btn" href="{{ btn_1_href }}">{{ section.settings.button_label | escape }}</a>
+        {%- endif -%}
+        {%- if has_btn_2 -%}
+          <a class="fl-btn fl-btn--secondary" href="{{ btn_2_href }}">{{ section.settings.button_label_2 | escape }}</a>
+        {%- endif -%}
+      </div>
+    {%- endif -%}
+  </div>
+  {%- if section.settings.image_position == 'right' -%}{{ media_html }}{%- endif -%}
+</div>
+
+{% stylesheet %}
+  .fl-hero {
+    display: grid;
+    grid-template-columns: 1fr;
+    background: var(--color-surface);
+    color: var(--color-ink);
+  }
+
+  .fl-hero__media {
+    position: relative;
+    min-width: 0;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    max-height: 48svh;
+  }
+
+  /* Narrow and short at once (a folded Surface Duo): give the image less room
+     so the buttons clear the fold. */
+  @media (max-height: 780px) and (max-width: 559px) {
+    .fl-hero__media {
+      max-height: 36svh;
+    }
+  }
+
+  /* Small phone held short (320 x 700 and below): a little less picture still. */
+  @media (max-height: 720px) and (max-width: 559px) {
+    .fl-hero__media {
+      max-height: 32svh;
+    }
+
+    .fl-hero__body {
+      padding: clamp(20px, 5vw, 40px);
+    }
+  }
+
+  .fl-hero__img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .fl-hero__img--placeholder {
+    background: var(--color-surface);
+  }
+
+  .fl-hero__body {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-width: 0;
+    padding: clamp(32px, 6vw, 96px);
+    background: var(--color-bg);
+  }
+
+  .fl-hero__eyebrow {
+    margin-bottom: 16px;
+  }
+
+  .fl-hero__rule {
+    display: block;
+    width: 64px;
+    height: 1px;
+    margin-bottom: 28px;
+    background: var(--color-line);
+  }
+
+  .fl-hero__title {
+    margin: 0 0 24px;
+    /* 12ch fitted the English sample and nothing else: an 18-character line was
+       capped at 178px in a 326px column and broke in two for no reason. */
+    max-width: 18ch;
+    font-size: clamp(2.5rem, 6.5vw, 6rem);
+    font-weight: var(--font-heading-weight);
+    /* 1.12: the lines of a two-line title no longer touch (0.95 before). */
+    line-height: 1.12;
+    letter-spacing: -0.03em;
+  }
+
+  .fl-hero__title--long {
+    font-size: clamp(2rem, 5.4vw, 5rem);
+  }
+
+  .fl-hero__title--xlong {
+    font-size: clamp(1.75rem, 4vw, 3.75rem);
+  }
+
+  /* E4 « ligne à ligne » : chaque ligne monte depuis son propre masque. */
+  .fl-hero__ln {
+    display: block;
+    /* The mask is wider than the 0.95 line box: room for the descenders
+       (g, j, p, q, y) and a capital accent (É), taken back by the negative
+       margin so the lines keep their tight rhythm. */
+    margin-block: -0.12em -0.14em;
+    padding-block: 0.12em 0.14em;
+    overflow: hidden;
+  }
+
+  .fl-hero__ln > span {
+    display: block;
+  }
+
+  /* Played from the first render: a class added by the script hid the title
+     (a possible LCP element) until the script ran. */
+  .fl-hero__ln > span {
+    animation: fl-hero-monte 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .fl-hero__ln:nth-child(2) > span {
+    animation-delay: 0.09s;
+  }
+
+  .fl-hero__ln:nth-child(3) > span {
+    animation-delay: 0.18s;
+  }
+
+  @keyframes fl-hero-monte {
+    from {
+      transform: translateY(108%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fl-hero__ln > span {
+      animation: none;
+    }
+  }
+
+  .fl-hero__text {
+    max-width: 44ch;
+    color: var(--color-muted);
+  }
+
+  .fl-hero__text > :last-child {
+    margin-bottom: 0;
+  }
+
+  .fl-hero__btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 28px;
+  }
+
+  @media (min-width: 990px) {
+    .fl-hero {
+      grid-template-columns: 3fr 2fr;
+    }
+
+    .fl-hero--viewport {
+      min-height: min(calc(100vh - var(--sticky-offset, 88px)), 900px);
+      min-height: min(calc(100svh - var(--sticky-offset, 88px)), 900px);
+    }
+
+    .fl-hero--large {
+      min-height: 720px;
+    }
+
+    .fl-hero--medium {
+      min-height: 560px;
+    }
+
+    .fl-hero__media {
+      max-height: none;
+      height: 100%;
+      aspect-ratio: auto;
+    }
+
+    .fl-hero__img {
+      position: absolute;
+      inset: 0;
+    }
+
+    .fl-hero--img-right {
+      grid-template-columns: 2fr 3fr;
+    }
+  }
+
+  /* Short viewports — landscape phones, a zoomed desktop window. Stacked, the
+     hero ran to ~1.5 screens and both the title and the buttons started below
+     the fold. Side by side, they are on screen at first paint. */
+  @media (max-height: 620px) and (min-width: 560px) {
+    .fl-hero {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .fl-hero__media {
+      height: 100%;
+      max-height: none;
+      aspect-ratio: auto;
+    }
+
+    /* Taken out of the flow, the picture follows the text column's height
+       instead of setting its own from the file's proportions. */
+    .fl-hero__img {
+      position: absolute;
+      inset: 0;
+    }
+
+    .fl-hero__body {
+      /* Bottom-aligned, the copy sat against the fold and pushed the buttons
+         past it; centred and trimmed, the whole block is on screen. */
+      justify-content: center;
+      padding: clamp(16px, 3vw, 32px);
+    }
+
+    .fl-hero__title {
+      font-size: clamp(1.75rem, 4.2vw, 3rem);
+    }
+
+    /* The text is never cut (a clamp hid the end of the merchant's text
+       with no way to read it): a smaller size keeps the buttons on screen. */
+    .fl-hero__text {
+      font-size: var(--font-size-md);
+      line-height: 1.4;
+    }
+  }
+
+  /* Landscape phones: two lines of title and the buttons, nothing else. */
+  @media (max-height: 460px) and (min-width: 560px) {
+    .fl-hero__body {
+      gap: 8px;
+      padding: 12px clamp(16px, 3vw, 28px);
+    }
+
+    .fl-hero__title {
+      font-size: clamp(1.375rem, 3.2vw, 2rem);
+    }
+
+    .fl-hero__text {
+      margin-block: 4px;
+      font-size: var(--font-size-sm);
+      line-height: 1.35;
+    }
+
+    /* Desktop rhythm — 16 to 28px between every block, two stacked buttons —
+       spent 108px of a 360px-tall screen and pushed the call to action past
+       the fold. Tighter, and the buttons side by side. */
+    .fl-hero__eyebrow {
+      margin-bottom: 8px;
+    }
+
+    .fl-hero__rule {
+      margin-bottom: 12px;
+    }
+
+    .fl-hero__title {
+      margin-bottom: 12px;
+    }
+
+    .fl-hero__btns {
+      flex-direction: row;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+
+    .fl-hero__btns .fl-btn {
+      width: auto;
+      padding-inline: 16px;
+      font-size: var(--font-size-sm);
+    }
+  }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "t:names.hero_split",
+  "settings": [
+    {
+      "type": "color_scheme",
+      "id": "color_scheme",
+      "label": "t:labels.color_scheme",
+      "default": "scheme-1"
+    },
+    {
+      "type": "header",
+      "content": "t:content.image"
+    },
+    {
+      "type": "image_picker",
+      "id": "image",
+      "label": "t:labels.image"
+    },
+    {
+      "type": "select",
+      "id": "image_position",
+      "label": "t:labels.image_position",
+      "options": [
+        {
+          "value": "left",
+          "label": "t:labels.left"
+        },
+        {
+          "value": "right",
+          "label": "t:labels.right"
+        }
+      ],
+      "default": "left"
+    },
+    {
+      "type": "select",
+      "id": "height",
+      "label": "t:labels.height",
+      "options": [
+        {
+          "value": "viewport",
+          "label": "t:labels.full_screen"
+        },
+        {
+          "value": "large",
+          "label": "t:labels.large"
+        },
+        {
+          "value": "medium",
+          "label": "t:labels.medium"
+        }
+      ],
+      "default": "viewport"
+    },
+    {
+      "type": "header",
+      "content": "t:content.content"
+    },
+    {
+      "type": "text",
+      "id": "eyebrow",
+      "label": "t:labels.eyebrow",
+      "default": "t:text_defaults.new_season"
+    },
+    {
+      "type": "textarea",
+      "id": "heading",
+      "label": "t:labels.heading",
+      "info": "t:info.each_line_of_this_field_becomes_one",
+      "default": "t:text_defaults.introduce_your_collection"
+    },
+    {
+      "type": "select",
+      "id": "heading_tag",
+      "label": "t:labels.heading_level",
+      "info": "t:info.use_h1_when_this_is_the_main",
+      "options": [
+        {
+          "value": "h1",
+          "label": "t:labels.h1"
+        },
+        {
+          "value": "h2",
+          "label": "t:labels.h2"
+        }
+      ],
+      "default": "h2"
+    },
+    {
+      "type": "richtext",
+      "id": "text",
+      "label": "t:labels.text",
+      "default": "t:html_defaults.use_this_text_to_share"
+    },
+    {
+      "type": "header",
+      "content": "t:content.buttons"
+    },
+    {
+      "type": "text",
+      "id": "button_label",
+      "label": "t:labels.first_button_label",
+      "default": "t:text_defaults.shop_collection"
+    },
+    {
+      "type": "url",
+      "id": "button_link",
+      "label": "t:labels.first_button_link"
+    },
+    {
+      "type": "text",
+      "id": "button_label_2",
+      "label": "t:labels.second_button_label",
+      "default": "t:text_defaults.read_our_story"
+    },
+    {
+      "type": "url",
+      "id": "button_link_2",
+      "label": "t:labels.second_button_link",
+      "info": "t:info.the_second_button_only_shows_when_it"
+    }
+  ],
+  "presets": [
+    {
+      "name": "t:names.hero_split"
+    }
+  ]
+}
+{% endschema %}

@@ -1,0 +1,436 @@
+{% comment %}
+  Countdown.
+  Text on one side, four tabular counters (days, hours, minutes, seconds)
+  on the other, separated by hairlines. The end date is read as the
+  visitor’s local time. Without JavaScript the counters stay empty and a
+  <noscript> line prints the formatted end date instead. Once expired the
+  counters give way to the expiry text, or the whole section hides.
+{% endcomment %}
+
+{%- liquid
+  assign end_date = section.settings.end_date | strip
+  assign end_time = section.settings.end_time | strip
+  if end_time == blank
+    assign end_time = '23:59'
+  endif
+  assign end_iso = end_date | append: 'T' | append: end_time | append: ':00'
+
+  assign has_button = false
+  if section.settings.button_label != blank and section.settings.button_link != blank
+    assign has_button = true
+  endif
+-%}
+
+{%- comment -%}
+  No end date, no countdown: the urgency heading would promise a deadline that
+  does not exist. Customers see nothing; the theme editor shows the merchant
+  what to set.
+{%- endcomment -%}
+{%- if end_date == blank -%}
+  {%- if request.design_mode -%}
+    <section class="fl-countdown full-width color-{{ section.settings.color_scheme }}" style="padding-block: {{ section.settings.padding_top }}px {{ section.settings.padding_bottom }}px">
+      <div class="fl-countdown__inner">
+        <p class="fl-countdown__setup">{{ 'sections.countdown.needs_end_date' | t }}</p>
+      </div>
+    </section>
+  {%- endif -%}
+{%- else -%}
+<section
+  class="fl-countdown full-width color-{{ section.settings.color_scheme }}"
+  {% render 'reveal' %}
+  style="padding-block: {{ section.settings.padding_top }}px {{ section.settings.padding_bottom }}px"
+>
+  <div class="fl-countdown__inner">
+    <div class="fl-countdown__copy">
+      {%- if section.settings.eyebrow != blank -%}
+        <span class="fl-eyebrow">{{ section.settings.eyebrow | escape }}</span>
+      {%- endif -%}
+      {%- if section.settings.heading != blank -%}
+        <h2 class="fl-countdown__heading">{{ section.settings.heading | escape }}</h2>
+      {%- endif -%}
+      {%- if section.settings.text != blank -%}
+        <div class="fl-countdown__text fl-rte">{{ section.settings.text }}</div>
+      {%- endif -%}
+      {%- if has_button -%}
+        <a class="fl-btn fl-countdown__btn" href="{{ section.settings.button_link }}">
+          {{- section.settings.button_label | escape -}}
+        </a>
+      {%- endif -%}
+    </div>
+
+    <fl-countdown
+      class="fl-countdown__clock{% unless section.settings.show_labels %} fl-countdown__clock--no-labels{% endunless %}"
+      data-end="{{ end_iso | escape }}"
+      data-day-one="{{ 'sections.countdown.day_count' | t: count: 1 | replace: '1', '[count]' }}"
+      data-day-other="{{ 'sections.countdown.day_count' | t: count: 20 | replace: '20', '[count]' }}"
+      data-hour-one="{{ 'sections.countdown.hour_count' | t: count: 1 | replace: '1', '[count]' }}"
+      data-hour-other="{{ 'sections.countdown.hour_count' | t: count: 20 | replace: '20', '[count]' }}"
+      data-minute-one="{{ 'sections.countdown.minute_count' | t: count: 1 | replace: '1', '[count]' }}"
+      data-minute-other="{{ 'sections.countdown.minute_count' | t: count: 20 | replace: '20', '[count]' }}"
+      data-time-left="{{ 'sections.countdown.time_left' | t: days: '[days]', hours: '[hours]', minutes: '[minutes]' }}"
+      {% if section.settings.hide_when_expired %}data-hide-expired{% endif %}
+    >
+      <div class="fl-countdown__timer" role="timer" data-timer>
+        <div class="fl-countdown__unit">
+          <span class="fl-countdown__value" aria-live="off" data-unit="days"></span>
+          <span class="fl-countdown__label">{{ 'sections.countdown.days' | t }}</span>
+        </div>
+        <div class="fl-countdown__unit">
+          <span class="fl-countdown__value" aria-live="off" data-unit="hours"></span>
+          <span class="fl-countdown__label">{{ 'sections.countdown.hours' | t }}</span>
+        </div>
+        <div class="fl-countdown__unit">
+          <span class="fl-countdown__value" aria-live="off" data-unit="minutes"></span>
+          <span class="fl-countdown__label">{{ 'sections.countdown.minutes' | t }}</span>
+        </div>
+        <div class="fl-countdown__unit">
+          <span class="fl-countdown__value" aria-live="off" data-unit="seconds"></span>
+          <span class="fl-countdown__label">{{ 'sections.countdown.seconds' | t }}</span>
+        </div>
+      </div>
+
+      {%- if section.settings.expired_text != blank -%}
+        <p class="fl-countdown__expired" data-expired hidden>
+          {{- section.settings.expired_text | escape -}}
+        </p>
+      {%- endif -%}
+
+      <noscript>
+        <p class="fl-countdown__noscript">
+          {%- capture end_label -%}{%- render 'date-long', date: end_date -%}{%- endcapture -%}
+          {{ 'sections.countdown.ends_on_html' | t: date: end_label }}
+        </p>
+      </noscript>
+    </fl-countdown>
+  </div>
+</section>
+{%- endif -%}
+
+{%- if section.settings.hide_when_expired and end_date != blank -%}
+  {%- comment -%}
+    An expired countdown set to hide is removed while the page is parsed, before
+    the first paint: hidden later by the section script, it pulled everything
+    below it up (layout shift).
+  {%- endcomment -%}
+  <script>
+    (function () {
+      const root = document.currentScript.previousElementSibling;
+      const clock = root ? root.querySelector('fl-countdown') : null;
+      const end = clock ? new Date(clock.dataset.end || '') : null;
+      if (end && !isNaN(end.getTime()) && end.getTime() <= Date.now()) root.hidden = true;
+    })();
+  </script>
+{%- endif -%}
+
+{% stylesheet %}
+  .fl-countdown__inner {
+    width: var(--content-width);
+    margin-inline: auto;
+    display: grid;
+    gap: 32px;
+    padding-block-start: 32px;
+    border-block-start: 1px solid var(--color-line);
+  }
+
+  .fl-countdown__copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .fl-countdown__heading {
+    margin: 0;
+  }
+
+  .fl-countdown__text {
+    color: var(--color-muted);
+    max-width: 48ch;
+  }
+
+  .fl-countdown__copy > .fl-countdown__btn {
+    margin-block-start: 8px;
+  }
+
+  .fl-countdown__clock {
+    display: block;
+    min-width: 0;
+  }
+
+  .fl-countdown__timer {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .fl-countdown__unit {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-inline: 16px;
+    min-width: 0;
+  }
+
+  .fl-countdown__unit:first-child {
+    padding-inline-start: 0;
+  }
+
+  .fl-countdown__unit + .fl-countdown__unit {
+    border-inline-start: 1px solid var(--color-line);
+  }
+
+  .fl-countdown__value {
+    display: block;
+    min-height: 1.2em;
+    font-family: var(--font-heading-family);
+    font-weight: var(--font-heading-weight);
+    font-size: calc(var(--font-size-base) * var(--heading-scale) * var(--heading-scale) * var(--heading-scale));
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fl-countdown__label {
+    font-size: var(--font-size-2xs);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  .fl-countdown__clock--no-labels .fl-countdown__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .fl-countdown__expired,
+  .fl-countdown__noscript {
+    margin: 0;
+    font-size: var(--font-size-lg);
+  }
+
+  @media (min-width: 750px) {
+    .fl-countdown__inner {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      align-items: center;
+      gap: 48px;
+    }
+
+    .fl-countdown__unit {
+      padding-inline: 24px;
+    }
+  }
+
+  @media (max-width: 749px) {
+    .fl-countdown__value {
+      font-size: calc(var(--font-size-base) * var(--heading-scale) * var(--heading-scale));
+    }
+  }
+{% endstylesheet %}
+
+{% javascript %}
+  class FlCountdown extends HTMLElement {
+    connectedCallback() {
+      this.end = new Date(this.dataset.end || '');
+      this.timer = this.querySelector('[data-timer]');
+      this.expired = this.querySelector('[data-expired]');
+      this.values = {};
+      this.querySelectorAll('[data-unit]').forEach((el) => {
+        this.values[el.dataset.unit] = el;
+      });
+      this.plural = new Intl.PluralRules(document.documentElement.lang || 'en');
+      this.lastMinute = null;
+
+      if (!this.timer || isNaN(this.end.getTime())) {
+        if (this.timer) this.timer.hidden = true;
+        return;
+      }
+
+      // Reduced motion: no digit changing every second. The seconds are hidden
+      // and the counters only change when the minute does.
+      this.reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (this.reduceMotion && this.values.seconds) {
+        const unitEl = this.values.seconds.closest('.fl-countdown__unit');
+        if (unitEl) unitEl.hidden = true;
+      }
+
+      this.tick();
+      this.interval = window.setInterval(() => this.tick(), 1000);
+    }
+
+    disconnectedCallback() {
+      if (this.interval) window.clearInterval(this.interval);
+      this.interval = null;
+    }
+
+    tick() {
+      const diff = this.end.getTime() - Date.now();
+      if (diff <= 0) {
+        this.finish();
+        return;
+      }
+
+      const total = Math.floor(diff / 1000);
+      const parts = {
+        days: Math.floor(total / 86400),
+        hours: Math.floor((total % 86400) / 3600),
+        minutes: Math.floor((total % 3600) / 60),
+        seconds: total % 60,
+      };
+
+      const minuteKey = parts.days + ':' + parts.hours + ':' + parts.minutes;
+      if (this.reduceMotion && minuteKey === this.lastMinute) return;
+
+      Object.keys(parts).forEach((key) => {
+        const el = this.values[key];
+        if (!el) return;
+        const text = key === 'days' ? String(parts[key]) : String(parts[key]).padStart(2, '0');
+        if (el.textContent !== text) el.textContent = text;
+      });
+
+      if (minuteKey !== this.lastMinute) {
+        this.lastMinute = minuteKey;
+        // One translated sentence, each number with the plural form of its
+        // own language ("1 day", "2 days" / "1 jour", "2 jours").
+        const unit = (name, value) => {
+          const form = this.plural.select(value) === 'one' ? 'One' : 'Other';
+          return (this.dataset[name + form] || '').replace('[count]', String(value));
+        };
+        this.timer.setAttribute(
+          'aria-label',
+          (this.dataset.timeLeft || '')
+            .replace('[days]', unit('day', parts.days))
+            .replace('[hours]', unit('hour', parts.hours))
+            .replace('[minutes]', unit('minute', parts.minutes))
+        );
+      }
+    }
+
+    finish() {
+      this.disconnectedCallback();
+      if (this.hasAttribute('data-hide-expired')) {
+        const root = this.closest('.fl-countdown');
+        if (root) root.hidden = true;
+        return;
+      }
+      this.timer.hidden = true;
+      if (this.expired) this.expired.hidden = false;
+    }
+  }
+
+  if (!customElements.get('fl-countdown')) customElements.define('fl-countdown', FlCountdown);
+{% endjavascript %}
+
+{% schema %}
+{
+  "name": "t:names.countdown",
+  "settings": [
+    {
+      "type": "color_scheme",
+      "id": "color_scheme",
+      "label": "t:labels.color_scheme",
+      "default": "scheme-1"
+    },
+    {
+      "type": "text",
+      "id": "eyebrow",
+      "label": "t:labels.eyebrow",
+      "default": "t:text_defaults.limited_time"
+    },
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "t:labels.heading",
+      "default": "t:text_defaults.sale_ends_soon"
+    },
+    {
+      "type": "richtext",
+      "id": "text",
+      "label": "t:labels.text",
+      "default": "t:html_defaults.describe_the_offer"
+    },
+    {
+      "type": "header",
+      "content": "t:content.end_of_the_offer"
+    },
+    {
+      "type": "text",
+      "id": "end_date",
+      "label": "t:labels.end_date",
+      "info": "t:info.format_yyyy_mm_dd_read_in_each"
+    },
+    {
+      "type": "text",
+      "id": "end_time",
+      "label": "t:labels.end_time",
+      "default": "23:59",
+      "info": "t:info.24_hour_format_hh_mm_in_the"
+    },
+    {
+      "type": "text",
+      "id": "expired_text",
+      "label": "t:labels.text_after_the_offer_ends",
+      "default": "t:text_defaults.this_offer_has_ended"
+    },
+    {
+      "type": "checkbox",
+      "id": "hide_when_expired",
+      "label": "t:labels.show_only_until_the_offer_ends",
+      "default": false
+    },
+    {
+      "type": "checkbox",
+      "id": "show_labels",
+      "label": "t:labels.show_unit_labels",
+      "default": true
+    },
+    {
+      "type": "header",
+      "content": "t:content.button"
+    },
+    {
+      "type": "text",
+      "id": "button_label",
+      "label": "t:labels.button_label",
+      "default": "t:text_defaults.shop_sale"
+    },
+    {
+      "type": "url",
+      "id": "button_link",
+      "label": "t:labels.button_link"
+    },
+    {
+      "type": "header",
+      "content": "t:content.spacing"
+    },
+    {
+      "type": "range",
+      "id": "padding_top",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "t:units.px",
+      "label": "t:labels.top_padding",
+      "default": 48
+    },
+    {
+      "type": "range",
+      "id": "padding_bottom",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "t:units.px",
+      "label": "t:labels.bottom_padding",
+      "default": 48
+    }
+  ],
+  "presets": [
+    {
+      "name": "t:names.countdown"
+    }
+  ]
+}
+{% endschema %}

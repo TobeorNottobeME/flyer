@@ -1,0 +1,320 @@
+{% doc %}
+  Standard storefront events and actions (Shopify, 2026).
+
+  The event classes come from Shopify's own library, loaded once from its CDN
+  as a module and kept on window.StandardEvents. This script:
+  - defines <fl-view-event>, the view element the library builds: it sends
+    product:view, collection:view and cart:view from the payload that the
+    standard_event_data filter writes on it (product page, cards, quick view,
+    collection, cart page and drawer);
+  - sends shopify:page:view once per page load, on document;
+  - gives the theme's components window.flEvents, to send the events of what
+    they do (cart lines, note, errors, option changes, filters, search), each
+    with the promise the standard asks for;
+  - hands the Shopify.actions openCart and updateCart over to the theme's own
+    cart drawer, once per page, so an app or an agent that calls them updates
+    the drawer instead of reloading the page.
+  Nothing breaks without it: if the library cannot load, the theme works and
+  sends no event.
+
+  @example
+  {% render 'standard-events' %}
+{% enddoc %}
+
+<script type="module">
+  import * as StandardEvents from 'https://cdn.shopify.com/storefront/standard-events.js';
+
+  window.StandardEvents = StandardEvents;
+
+  if (!customElements.get('fl-view-event')) {
+    customElements.define('fl-view-event', StandardEvents.createViewEventElement());
+  }
+
+  // Price amount as the standard writes it: a decimal string with the
+  // currency's own number of decimals ("118.00", "1500" for JPY).
+  const ZERO_DECIMAL = ['BIF', 'CLP', 'DJF', 'GNF', 'ISK', 'JPY', 'KMF', 'KRW', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'];
+  function amount(cents, currency) {
+    return (Number(cents) / 100).toFixed(ZERO_DECIMAL.includes(currency) ? 0 : 2);
+  }
+
+  function deferred(EventClass) {
+    if (typeof EventClass.createPromise === 'function') return EventClass.createPromise();
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  async function currentCart() {
+    const root = (window.Shopify && window.Shopify.routes && window.Shopify.routes.root) || '/';
+    const response = await fetch(root + 'cart.js', { headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return response.json();
+  }
+
+  // A failed cart request is reported in the result, as the library expects
+  // (cart null and userErrors), never by rejecting the promise: listeners on
+  // the page chain on it without a catch, and a rejection would surface as an
+  // uncaught error. A request that never reached the store (offline) is
+  // SERVICE_UNAVAILABLE.
+  function cartFailure(error) {
+    const offline = error instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false);
+    return {
+      cart: null,
+      userErrors: [{ code: offline ? 'SERVICE_UNAVAILABLE' : 'INVALID', message: String((error && error.message) || error || '') }]
+    };
+  }
+
+  function summary(ajaxCart) {
+    return StandardEvents.CartLinesUpdateEvent.createCartFromAjaxResponse(ajaxCart);
+  }
+
+  const currency = {{ cart.currency.iso_code | json }};
+
+  window.flEvents = {
+    // Cart lines added, changed or removed by the theme. Resolves with the cart
+    // as Shopify answers it (the /cart/change.js answer, else /cart.js).
+    linesUpdate(target, action, context, lines) {
+      const { promise, resolve } = deferred(StandardEvents.CartLinesUpdateEvent);
+      promise.catch(() => {});
+      (target || document).dispatchEvent(new StandardEvents.CartLinesUpdateEvent({ action, context, lines, promise }));
+      return {
+        async resolveWith(ajaxCart) {
+          try {
+            resolve({ cart: summary(ajaxCart || (await currentCart())) });
+          } catch (error) {
+            resolve(cartFailure(error));
+          }
+        },
+        reject: (error) => resolve(cartFailure(error))
+      };
+    },
+
+    noteUpdate(target, context, note) {
+      const { promise, resolve } = deferred(StandardEvents.CartNoteUpdateEvent);
+      promise.catch(() => {});
+      (target || document).dispatchEvent(new StandardEvents.CartNoteUpdateEvent({ context, note, promise }));
+      return {
+        resolveWith(ajaxCart) {
+          resolve({ cart: ajaxCart ? summary(ajaxCart) : null });
+        },
+        reject: (error) => resolve(cartFailure(error))
+      };
+    },
+
+    cartError(target, message) {
+      (target || document).dispatchEvent(new StandardEvents.CartErrorEvent({ error: String(message || ''), code: 'INVALID' }));
+    },
+
+    // An option changed: product { id, title, handle }, selectedOptions
+    // [{ name, value }]. Resolve with the variant JSON of Liquid, or null.
+    productSelect(target, product, selectedOptions) {
+      const { promise, resolve } = deferred(StandardEvents.ProductSelectEvent);
+      promise.catch(() => {});
+      (target || document).dispatchEvent(new StandardEvents.ProductSelectEvent({ product, selectedOptions, promise }));
+      return {
+        resolveWith(variant) {
+          if (!variant) {
+            resolve({ variant: null });
+            return;
+          }
+          resolve({
+            variant: {
+              id: variant.id,
+              title: variant.title,
+              availableForSale: Boolean(variant.available),
+              price: { amount: amount(variant.price, currency), currencyCode: currency },
+              selectedOptions: (variant.options || []).map((value, i) => ({
+                name: (selectedOptions[i] && selectedOptions[i].name) || '',
+                value: value
+              }))
+            }
+          });
+        },
+        // No variant could be read (request failed, or a newer choice took
+        // over): the result says so instead of rejecting.
+        reject: () => resolve({ variant: null })
+      };
+    },
+
+    // Filters or sort sent from a collection's form.
+    collectionUpdate(form, collection, params) {
+      const { promise, resolve } = deferred(StandardEvents.CollectionUpdateEvent);
+      promise.catch(() => {});
+      const payload = { collection, promise };
+      const filters = StandardEvents.CollectionUpdateEvent.parseProductFilters(params, { locale: document.documentElement.lang });
+      const sortKey = StandardEvents.CollectionUpdateEvent.getSortKey(params);
+      if (filters) payload.productFilters = filters;
+      if (sortKey) payload.sortKey = sortKey;
+      form.dispatchEvent(new StandardEvents.CollectionUpdateEvent(payload));
+      // A failed count is not guessed: the promise stays unsettled and the
+      // next page opens at once.
+      return { resolveWith: (count) => resolve({ productsCount: Number(count) || 0 }), reject: () => {} };
+    },
+
+    // A search sent, or its filters or sort changed.
+    searchUpdate(form, query, params) {
+      const { promise, resolve } = deferred(StandardEvents.SearchUpdateEvent);
+      promise.catch(() => {});
+      const search = { query: query || '' };
+      const filters = StandardEvents.SearchUpdateEvent.parseProductFilters(params, { locale: document.documentElement.lang });
+      const sortKey = StandardEvents.SearchUpdateEvent.getSortKey(params);
+      if (filters) search.productFilters = filters;
+      if (sortKey) search.sortKey = sortKey;
+      form.dispatchEvent(new StandardEvents.SearchUpdateEvent({ search, promise }));
+      return { resolveWith: (count) => resolve({ totalCount: Number(count) || 0 }), reject: () => {} };
+    },
+
+    currentCart
+  };
+
+  // A search sent from the search page's own form: shopify:search:update,
+  // resolved with the number of results before the results page opens.
+  document.addEventListener('submit', (event) => {
+    const form = event.target && event.target.closest ? event.target.closest('form[data-search-update]') : null;
+    if (!form || event.defaultPrevented || !form.checkValidity()) return;
+    event.preventDefault();
+    const url = new URL(form.action, window.location.origin);
+    new FormData(form).forEach((value, key) => {
+      if (value !== '') url.searchParams.append(key, value);
+    });
+    const update = window.flEvents.searchUpdate(form, url.searchParams.get('q') || '', url.searchParams);
+    const fetchUrl = new URL(url);
+    fetchUrl.searchParams.set('section_id', form.dataset.sectionId || '');
+    (async () => {
+      try {
+        const response = await fetch(fetchUrl.toString());
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const node = doc.querySelector('form[data-search-update]');
+        update.resolveWith(node ? node.getAttribute('data-results-count') : 0);
+      } catch (error) {
+        update.reject(error);
+      } finally {
+        window.location.assign(url.pathname + url.search);
+      }
+    })();
+  });
+
+  // One page view per load, on document.
+  document.dispatchEvent(
+    new StandardEvents.PageViewEvent({
+      page: { template: {{ template.name | json }}, title: document.title, url: window.location.href }
+    })
+  );
+
+  // The messages of an updateCart result (userErrors, then warnings), each
+  // said once, or an empty string.
+  function resultMessage(result) {
+    if (!result || typeof result !== 'object') return '';
+    const said = [];
+    for (const list of [result.userErrors, result.warnings]) {
+      for (const entry of Array.isArray(list) ? list : []) {
+        const text = entry && typeof entry.message === 'string' ? entry.message.trim() : '';
+        if (text && !said.includes(text)) said.push(text);
+      }
+    }
+    return said.join(' ');
+  }
+
+  // Without a cart drawer or cart page (cart set to a page, on another
+  // template), the reason is shown in a notice at the top of the page and read
+  // at once. Built on first use, so pages that never need it carry nothing.
+  function pageAlert(message) {
+    let region = document.querySelector('[data-fl-actions-alert]');
+    if (!region) {
+      region = document.createElement('p');
+      region.className = 'fl-actions-alert';
+      region.setAttribute('role', 'alert');
+      region.setAttribute('data-fl-actions-alert', '');
+      document.body.prepend(region);
+    }
+    region.textContent = '';
+    window.setTimeout(() => {
+      region.textContent = message;
+    }, 60);
+  }
+
+  // Shopify.actions: the theme's drawer answers openCart and updateCart.
+  // configure() only counts once per page; it runs here, never in a
+  // component that can connect twice.
+  function configureActions() {
+    const actions = window.Shopify && window.Shopify.actions;
+    if (!actions || !actions.updateCart || typeof actions.updateCart.configure !== 'function') return false;
+    const drawer = document.querySelector('fl-cart-drawer');
+    const cartPage = document.querySelector('fl-cart-page');
+    if (actions.openCart && typeof actions.openCart.configure === 'function' && drawer && typeof drawer.open === 'function') {
+      actions.openCart.configure({
+        handler: async () => {
+          drawer.open();
+        }
+      });
+    }
+    actions.updateCart.configure({
+      eventTarget: () => drawer || cartPage || document,
+      handler: async (defaultHandler) => {
+        const result = await defaultHandler();
+        // What Shopify said about the request (over the stock: "Only 3 items
+        // were added…"; a refused line): shown and read, never dropped, in
+        // the store's own words. The result itself goes back to the caller
+        // untouched.
+        const message = resultMessage(result);
+        if (drawer && typeof drawer.refresh === 'function') {
+          await drawer.refresh();
+          if (message) {
+            // The reason is written AFTER refresh(), which replaces the
+            // drawer's regions, then the drawer opens on it; the page region
+            // reads it at once.
+            drawer.showError(message);
+            if (typeof drawer.announcePage === 'function') drawer.announcePage(message);
+            drawer.open();
+          }
+        } else if (cartPage && typeof cartPage.resync === 'function') {
+          await cartPage.resync();
+          if (message && typeof cartPage.showError === 'function') cartPage.showError(message);
+        } else {
+          // No cart on this page: the header count follows the new cart.
+          try {
+            const cart = await currentCart();
+            document.dispatchEvent(new CustomEvent('fl:cart:change', { bubbles: true, detail: { itemCount: cart.item_count } }));
+          } catch {
+            // the count catches up on the next page
+          }
+          if (message) pageAlert(message);
+        }
+        return result;
+      }
+    });
+    return true;
+  }
+
+  if (!configureActions()) {
+    window.addEventListener('load', configureActions, { once: true });
+  }
+</script>
+
+{% stylesheet %}
+  /* The notice of an app's cart update that Shopify answered with a reason,
+     on a page without the cart drawer: ink on the scheme's surface, with the
+     ink as border, like the drawer's own error message. Empty, it takes no
+     room. */
+  .fl-actions-alert {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: var(--z-index-popover);
+    margin: 0;
+    padding: 12px 16px;
+    border-block-end: 2px solid var(--color-ink);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+    color: var(--color-ink);
+    background: var(--color-surface);
+  }
+
+  .fl-actions-alert:empty {
+    display: none;
+  }
+{% endstylesheet %}

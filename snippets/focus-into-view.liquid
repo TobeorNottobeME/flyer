@@ -1,0 +1,87 @@
+{% doc %}
+  Brings a control reached with the keyboard fully into view.
+
+  When the focus moves, the browser only scrolls as far as it needs to show
+  part of the element: a text area shows the line of its caret, a link at the
+  edge of a table that scrolls sideways (quick order list) or an option of the
+  product form on a zoomed screen can stay half outside the window or half
+  outside its scrolling area (WCAG 2.4.12, measured 29/10/2026 at 200 %,
+  400 % and 320 px). Here, as soon as an element takes the keyboard focus,
+  each scrolling area around it and the page itself scroll just far enough to
+  show the whole element, when it can fit. The page's scroll-padding (the
+  sticky header at the top, the floating filter button of the collection and
+  search pages at the bottom) is honoured. An element larger than its window
+  is left where the browser put it. A visually hidden radio or checkbox (the product
+  options) is shown through its label, which is what the eye follows.
+
+  Without JavaScript the browser's own scrolling applies.
+
+  @example
+  {% render 'focus-into-view' %}
+{% enddoc %}
+<script>
+  (function () {
+    'use strict';
+
+    // True when the rectangle reaches past the frame whose top left corner is
+    // at (left, top) and whose size is width x height.
+    function outside(rect, left, top, width, height) {
+      return rect.left < left || rect.right > left + width || rect.top < top || rect.bottom > top + height;
+    }
+
+    // True when the element can scroll its content (overflow set, and more
+    // content than room in one direction at least).
+    function scrolls(node) {
+      const style = getComputedStyle(node);
+      if (style.overflowX === 'visible' && style.overflowY === 'visible') return false;
+      return node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight;
+    }
+
+    function clipped(el) {
+      const rect = el.getBoundingClientRect();
+      if (!rect.width && !rect.height) return false;
+      const root = document.documentElement;
+      const rootStyle = getComputedStyle(root);
+      const top = parseFloat(rootStyle.scrollPaddingTop) || 0;
+      // The bottom padding is the floating filter button's band (collection
+      // and search on phones): a control under it is not in view either.
+      const bottom = parseFloat(rootStyle.scrollPaddingBottom) || 0;
+      const viewH = root.clientHeight;
+      const viewW = root.clientWidth;
+      if (rect.height > viewH - top - bottom || rect.width > viewW) return false;
+      if (outside(rect, 0, top, viewW, viewH - top - bottom)) return true;
+      for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+        if (!scrolls(node)) continue;
+        const box = node.getBoundingClientRect();
+        if (rect.width > node.clientWidth || rect.height > node.clientHeight) return false;
+        if (outside(rect, box.left + node.clientLeft, box.top + node.clientTop, node.clientWidth, node.clientHeight)) return true;
+      }
+      return false;
+    }
+
+    function reveal(target) {
+      if (clipped(target)) target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    }
+
+    // Runs during the focus event, before the browser's own scrolling: once
+    // the element is in view, the browser has nothing left to move.
+    document.addEventListener('focusin', function (event) {
+      const el = event.target;
+      if (!el || el === document.body || !el.getBoundingClientRect) return;
+      try {
+        if (!el.matches(':focus-visible')) return;
+      } catch {
+        return;
+      }
+      let shown = el;
+      const box = el.getBoundingClientRect();
+      if (box.width <= 2 && box.height <= 2 && el.labels && el.labels.length) shown = el.labels[0];
+      reveal(shown);
+      // The browser may still scroll after this event (to the hidden input
+      // itself, or to a text area's caret): check again once it has.
+      requestAnimationFrame(function () {
+        if (document.activeElement === el) reveal(shown);
+      });
+    });
+  })();
+</script>

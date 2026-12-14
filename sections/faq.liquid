@@ -1,0 +1,349 @@
+{% comment %}
+  FAQ.
+  Hairline list of questions built on native <details>/<summary>. The shared
+  `name` attribute lets the browser close the other rows when one opens, so
+  the accordion works without JavaScript. Split layout keeps the heading
+  sticky on the left on desktop. Emits FAQPage structured data.
+{% endcomment %}
+
+{%- liquid
+  assign split = false
+  if section.settings.layout == 'split'
+    assign split = true
+  endif
+
+  assign row_tag = 'h3'
+  if section.settings.heading == blank
+    assign row_tag = 'h2'
+  endif
+
+  assign faq_rows = 0
+  for block in section.blocks
+    if block.settings.question != blank and block.settings.answer != blank
+      assign faq_rows = faq_rows | plus: 1
+    endif
+  endfor
+-%}
+
+{%- comment -%}
+  The section's key in its template is its anchor (#faq on the home page), as
+  for the Lookbook: a menu link to /#faq scrolls here.
+{%- endcomment -%}
+<section
+  id="{{ section.id | split: '__' | last }}"
+  class="fl-faq full-width color-{{ section.settings.color_scheme }}"
+  {% render 'reveal' %}
+  style="padding-block: {{ section.settings.padding_top }}px {{ section.settings.padding_bottom }}px"
+>
+  <div class="fl-faq__inner{% if split %} fl-faq__inner--split{% endif %}">
+    {%- if section.settings.eyebrow != blank or section.settings.heading != blank -%}
+      <div class="fl-faq__head">
+        <div class="fl-section-head fl-faq__section-head">
+          {%- if section.settings.eyebrow != blank -%}
+            <span class="fl-eyebrow">{{ section.settings.eyebrow | escape }}</span>
+          {%- endif -%}
+          {%- if section.settings.heading != blank -%}
+            <h2 class="fl-faq__heading">{{ section.settings.heading | escape }}</h2>
+          {%- endif -%}
+        </div>
+      </div>
+    {%- endif -%}
+
+    <div class="fl-faq__list">
+      {%- for block in section.blocks -%}
+        {%- comment -%}
+          A question is what names the row: without it the <summary> would be
+          an unnamed control, so an answer alone is not rendered.
+        {%- endcomment -%}
+        {%- assign faq_question = block.settings.question -%}
+        {%- assign faq_answer = block.settings.answer -%}
+        {%- if faq_question != blank -%}
+          <details
+            class="fl-faq__item"
+            name="faq-{{ section.id }}"
+            {% if section.settings.open_first and forloop.first %}
+              open
+            {% elsif request.visual_preview_mode and forloop.first %}
+              open
+            {% endif %}
+            {{ block.shopify_attributes }}
+          >
+            <summary class="fl-faq__summary" id="FaqSummary-{{ section.id }}-{{ block.id }}">
+              <{{ row_tag }} class="fl-faq__question">{{ faq_question | escape }}</{{ row_tag }}>
+              <span class="fl-faq__chevron" aria-hidden="true"></span>
+            </summary>
+            {%- if faq_answer != blank -%}
+              {%- comment -%}
+                No role="region" here: the native <details>/<summary> pair already
+                exposes the answer, and one landmark per question filled the page
+                with landmarks.
+              {%- endcomment -%}
+              <div class="fl-faq__answer fl-rte">
+                {{ faq_answer }}
+              </div>
+            {%- endif -%}
+          </details>
+        {%- endif -%}
+      {%- endfor -%}
+    </div>
+  </div>
+</section>
+
+{%- if faq_rows > 0 -%}
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        {%- assign emitted = 0 -%}
+        {%- for block in section.blocks -%}
+          {%- assign faq_question = block.settings.question -%}
+          {%- assign faq_answer = block.settings.answer -%}
+          {%- if faq_question != blank and faq_answer != blank -%}
+            {%- if emitted > 0 %},{% endif -%}
+            {%- assign emitted = emitted | plus: 1 -%}
+            {
+              "@type": "Question",
+              "name": {{ faq_question | strip_html | strip | json }},
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": {{ faq_answer | strip_html | strip | json }}
+              }
+            }
+          {%- endif -%}
+        {%- endfor -%}
+      ]
+    }
+  </script>
+{%- endif -%}
+
+{% stylesheet %}
+  .fl-faq__inner {
+    width: min(820px, var(--content-width));
+    margin-inline: auto;
+  }
+
+  .fl-faq__inner--split {
+    width: var(--content-width);
+  }
+
+  .fl-faq__heading {
+    min-width: 0;
+  }
+
+  .fl-faq__list {
+    min-width: 0;
+    border-block-start: 1px solid var(--color-line);
+  }
+
+  .fl-faq__item {
+    border-block-end: 1px solid var(--color-line);
+  }
+
+  .fl-faq__summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-block: 20px;
+    min-height: 44px;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .fl-faq__summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .fl-faq__summary:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .fl-faq__question {
+    min-width: 0;
+    font-size: var(--font-size-lg);
+    font-weight: 500;
+  }
+
+  /* Chevron drawn from two borders, rotated as the row opens. */
+  .fl-faq__chevron {
+    flex: 0 0 auto;
+    width: 10px;
+    height: 10px;
+    margin-inline-end: 4px;
+    border-inline-end: 1.5px solid currentcolor;
+    border-block-end: 1.5px solid currentcolor;
+    transform: translateY(-3px) rotate(45deg);
+    transition: transform 0.25s ease;
+  }
+
+  .fl-faq__item[open] .fl-faq__chevron {
+    transform: translateY(3px) rotate(225deg);
+  }
+
+  /* 65 characters a line at most, read in one sweep (80 is the limit). */
+  .fl-faq__answer {
+    max-inline-size: 65ch;
+    padding-block: 0 24px;
+    color: var(--color-muted);
+  }
+
+  @media (min-width: 990px) {
+    .fl-faq__inner--split {
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: 64px;
+      align-items: start;
+    }
+
+    .fl-faq__inner--split .fl-faq__head {
+      position: sticky;
+      top: 24px;
+    }
+
+    .fl-faq__inner--split .fl-faq__section-head {
+      margin-bottom: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fl-faq__chevron {
+      transition: none;
+    }
+  }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "t:names.faq",
+  "max_blocks": 20,
+  "settings": [
+    {
+      "type": "color_scheme",
+      "id": "color_scheme",
+      "label": "t:labels.color_scheme",
+      "default": "scheme-1"
+    },
+    {
+      "type": "text",
+      "id": "eyebrow",
+      "label": "t:labels.eyebrow",
+      "default": "t:text_defaults.questions"
+    },
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "t:labels.heading",
+      "default": "t:text_defaults.frequently_asked_questions"
+    },
+    {
+      "type": "select",
+      "id": "layout",
+      "label": "t:labels.layout",
+      "options": [
+        {
+          "value": "list",
+          "label": "t:labels.list"
+        },
+        {
+          "value": "split",
+          "label": "t:labels.heading_beside_questions"
+        }
+      ],
+      "default": "list"
+    },
+    {
+      "type": "checkbox",
+      "id": "open_first",
+      "label": "t:labels.open_first_question_by_default",
+      "default": false
+    },
+    {
+      "type": "header",
+      "content": "t:content.spacing"
+    },
+    {
+      "type": "range",
+      "id": "padding_top",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "t:units.px",
+      "label": "t:labels.top_padding",
+      "default": 48
+    },
+    {
+      "type": "range",
+      "id": "padding_bottom",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "t:units.px",
+      "label": "t:labels.bottom_padding",
+      "default": 48
+    }
+  ],
+  "blocks": [
+    {
+      "type": "question",
+      "name": "t:names.question",
+      "settings": [
+        {
+          "type": "text",
+          "id": "question",
+          "label": "t:labels.question",
+          "default": "t:text_defaults.add_a_question_about_shipping"
+        },
+        {
+          "type": "richtext",
+          "id": "answer",
+          "label": "t:labels.answer",
+          "default": "t:html_defaults.explain_when_orders_leave"
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "name": "t:names.faq",
+      "blocks": [
+        {
+          "type": "question",
+          "settings": {
+            "question": "t:text_defaults.add_a_question_about_shipping",
+            "answer": "t:html_defaults.explain_when_orders_leave"
+          }
+        },
+        {
+          "type": "question",
+          "settings": {
+            "question": "t:text_defaults.add_a_question_about_returns",
+            "answer": "t:html_defaults.describe_your_return_conditions"
+          }
+        },
+        {
+          "type": "question",
+          "settings": {
+            "question": "t:text_defaults.add_a_question_about_sizing",
+            "answer": "t:html_defaults.explain_how_customers_can_choose"
+          }
+        },
+        {
+          "type": "question",
+          "settings": {
+            "question": "t:text_defaults.add_a_question_about_payment",
+            "answer": "t:html_defaults.list_the_payment_methods"
+          }
+        },
+        {
+          "type": "question",
+          "settings": {
+            "question": "t:text_defaults.add_a_question_about_getting",
+            "answer": "t:html_defaults.tell_customers_how_to_reach"
+          }
+        }
+      ]
+    }
+  ]
+}
+{% endschema %}

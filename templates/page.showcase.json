@@ -1,0 +1,432 @@
+{
+  "sections": {
+    "main": {
+      "type": "page",
+      "settings": {}
+    },
+    "image_banner": {
+      "type": "image-banner",
+      "blocks": {
+        "heading_1": {
+          "type": "heading",
+          "settings": {
+            "heading": "New season essentials"
+          }
+        },
+        "text_2": {
+          "type": "text",
+          "settings": {
+            "text": "Discover the latest pieces from our collection."
+          }
+        },
+        "buttons_3": {
+          "type": "buttons",
+          "settings": {
+            "button_label_1": "Shop now"
+          }
+        }
+      },
+      "block_order": [
+        "heading_1",
+        "text_2",
+        "buttons_3"
+      ],
+      "settings": {}
+    },
+    "slideshow": {
+      "type": "slideshow",
+      "blocks": {
+        "slide_1": {
+          "type": "slide",
+          "settings": {
+            "heading": "New season essentials",
+            "subheading": "Everyday pieces cut from honest fabrics",
+            "button_label": "Shop now"
+          }
+        },
+        "slide_2": {
+          "type": "slide",
+          "settings": {
+            "heading": "Made to be worn often",
+            "box_align": "middle-right",
+            "subheading": "Everyday pieces cut from honest fabrics",
+            "button_label": "Shop now"
+          }
+        }
+      },
+      "block_order": [
+        "slide_1",
+        "slide_2"
+      ],
+      "settings": {
+        "padding_top": 0,
+        "padding_bottom": 0
+      }
+    },
+    "rich_text": {
+      "type": "rich-text",
+      "blocks": {
+        "heading_1": {
+          "type": "heading",
+          "settings": {
+            "heading": "Made in small runs"
+          }
+        },
+        "text_2": {
+          "type": "text",
+          "settings": {
+            "text": "<p>We design a few pieces each season and make them well: honest fabrics, clean seams, and shapes that last beyond one summer.</p>"
+          }
+        },
+        "button_3": {
+          "type": "button",
+          "settings": {
+            "label": "Read our story"
+          }
+        }
+      },
+      "block_order": [
+        "heading_1",
+        "text_2",
+        "button_3"
+      ],
+      "settings": {}
+    },
+    "multicolumn": {
+      "type": "multicolumn",
+      "blocks": {
+        "column_1": {
+          "type": "column",
+          "settings": {
+            "heading": "Heavy cotton",
+            "text": "<p>Cut from heavy cotton and finished by hand, so each piece keeps its shape wash after wash.</p>"
+          }
+        },
+        "column_2": {
+          "type": "column",
+          "settings": {
+            "heading": "Small runs",
+            "text": "<p>Each style is made in short batches rather than mass-produced.</p>"
+          }
+        },
+        "column_3": {
+          "type": "column",
+          "settings": {
+            "heading": "Easy returns",
+            "text": "<p>Not the right size? The returns page explains each step, from the label to the refund.</p>"
+          }
+        }
+      },
+      "block_order": [
+        "column_1",
+        "column_2",
+        "column_3"
+      ],
+      "settings": {
+        "heading": "Why shop with us"
+      }
+    },
+    "multirow": {
+      "type": "multirow",
+      "blocks": {
+        "row_1": {
+          "type": "row",
+          "settings": {
+            "caption": "The workshop",
+            "heading": "Sewn by a family workshop",
+            "text": "<p>Our pieces are sewn in small runs by a family workshop, from fabrics chosen for how they wear over the years.</p>"
+          }
+        },
+        "row_2": {
+          "type": "row",
+          "settings": {
+            "caption": "The fabrics",
+            "heading": "Fabrics chosen to last",
+            "text": "<p>Dense cottons and sturdy denim that soften with wear.</p>"
+          }
+        },
+        "row_3": {
+          "type": "row",
+          "settings": {
+            "caption": "The fit",
+            "heading": "Cut for everyday wear",
+            "text": "<p>Relaxed shapes with room to move, made to layer through the seasons.</p>"
+          }
+        }
+      },
+      "block_order": [
+        "row_1",
+        "row_2",
+        "row_3"
+      ],
+      "settings": {}
+    },
+    "collage": {
+      "type": "collage",
+      "blocks": {
+        "image_1": {
+          "type": "image",
+          "settings": {}
+        },
+        "product_2": {
+          "type": "product",
+          "settings": {}
+        },
+        "collection_3": {
+          "type": "collection",
+          "settings": {}
+        }
+      },
+      "block_order": [
+        "image_1",
+        "product_2",
+        "collection_3"
+      ],
+      "settings": {
+        "heading": "Multimedia collage"
+      }
+    },
+    "collection_list": {
+      "type": "collection-list",
+      "blocks": {
+        "featured_collection_1": {
+          "type": "featured_collection",
+          "settings": {}
+        },
+        "featured_collection_2": {
+          "type": "featured_collection",
+          "settings": {}
+        },
+        "featured_collection_3": {
+          "type": "featured_collection",
+          "settings": {}
+        }
+      },
+      "block_order": [
+        "featured_collection_1",
+        "featured_collection_2",
+        "featured_collection_3"
+      ],
+      "settings": {
+        "heading": "Shop by category"
+      }
+    },
+    "featured_product": {
+      "type": "featured-product",
+      "blocks": {
+        "title_1": {
+          "type": "title",
+          "settings": {}
+        },
+        "price_2": {
+          "type": "price",
+          "settings": {}
+        },
+        "variant_picker_3": {
+          "type": "variant_picker",
+          "settings": {}
+        },
+        "quantity_4": {
+          "type": "quantity",
+          "settings": {}
+        },
+        "buy_buttons_5": {
+          "type": "buy_buttons",
+          "settings": {}
+        },
+        "description_6": {
+          "type": "description",
+          "settings": {}
+        }
+      },
+      "block_order": [
+        "title_1",
+        "price_2",
+        "variant_picker_3",
+        "quantity_4",
+        "buy_buttons_5",
+        "description_6"
+      ],
+      "settings": {}
+    },
+    "comparison": {
+      "type": "comparison",
+      "blocks": {
+        "column_1": {
+          "type": "column",
+          "settings": {
+            "title": "Essential",
+            "subtitle": "For occasional orders",
+            "highlight": false,
+            "values": "no\nyes\nno\nno\nno",
+            "button_label": "Choose plan"
+          }
+        },
+        "column_2": {
+          "type": "column",
+          "settings": {
+            "title": "Standard",
+            "subtitle": "For regular customers",
+            "highlight": true,
+            "values": "yes\nyes\nyes\nno\nyes",
+            "button_label": "Choose plan"
+          }
+        },
+        "column_3": {
+          "type": "column",
+          "settings": {
+            "title": "Premium",
+            "subtitle": "For collectors",
+            "highlight": false,
+            "values": "yes\nyes\nyes\nyes\nyes",
+            "button_label": "Choose plan"
+          }
+        }
+      },
+      "block_order": [
+        "column_1",
+        "column_2",
+        "column_3"
+      ],
+      "settings": {
+        "eyebrow": "Plans",
+        "feature_labels": "Shipping\nReturns window\nGift wrapping\nPriority support\nEarly access",
+        "highlight_label": "Most popular"
+      }
+    },
+    "size_guide": {
+      "type": "size-guide",
+      "blocks": {
+        "row_1": {
+          "type": "row",
+          "settings": {
+            "label": "XS",
+            "values": "80 / 31.5,62 / 24.5,86 / 34,60 / 23.5"
+          }
+        },
+        "row_2": {
+          "type": "row",
+          "settings": {
+            "label": "S",
+            "values": "84 / 33,66 / 26,90 / 35.5,62 / 24.5"
+          }
+        },
+        "row_3": {
+          "type": "row",
+          "settings": {
+            "label": "M",
+            "values": "88 / 34.5,70 / 27.5,94 / 37,64 / 25"
+          }
+        },
+        "row_4": {
+          "type": "row",
+          "settings": {
+            "label": "L",
+            "values": "94 / 37,76 / 30,100 / 39.5,66 / 26"
+          }
+        },
+        "row_5": {
+          "type": "row",
+          "settings": {
+            "label": "XL",
+            "values": "100 / 39.5,82 / 32.5,106 / 41.5,68 / 27"
+          }
+        }
+      },
+      "block_order": [
+        "row_1",
+        "row_2",
+        "row_3",
+        "row_4",
+        "row_5"
+      ],
+      "settings": {
+        "intro": "<p>Measurements are taken flat across the garment. If you sit between two sizes, choose the larger one.</p>",
+        "col_headings": "Chest,Waist,Hips,Length",
+        "unit_a": "cm",
+        "unit_b": "in",
+        "note": "Measurements may vary by up to 1 cm."
+      }
+    },
+    "collapsible_content": {
+      "type": "collapsible-content",
+      "blocks": {
+        "collapsible_row_1": {
+          "type": "collapsible_row",
+          "settings": {
+            "row_content": "<p>Delivery times and return conditions depend on your country. The store’s policy pages give the details.</p>"
+          }
+        },
+        "collapsible_row_2": {
+          "type": "collapsible_row",
+          "settings": {
+            "row_content": "<p>Each product page lists measurements in centimeters and inches. Between two sizes, take the larger one for a relaxed fit.</p>"
+          }
+        },
+        "collapsible_row_3": {
+          "type": "collapsible_row",
+          "settings": {
+            "row_content": "<p>Wash cold, inside out, and dry flat to keep colors and shape.</p>"
+          }
+        },
+        "collapsible_row_4": {
+          "type": "collapsible_row",
+          "settings": {
+            "row_content": "<p>The payment methods available in your country are shown at checkout. Every payment is encrypted.</p>"
+          }
+        }
+      },
+      "block_order": [
+        "collapsible_row_1",
+        "collapsible_row_2",
+        "collapsible_row_3",
+        "collapsible_row_4"
+      ],
+      "settings": {
+        "heading": "Frequently asked questions"
+      }
+    },
+    "email_signup_banner": {
+      "type": "email-signup-banner",
+      "blocks": {
+        "heading_1": {
+          "type": "heading",
+          "settings": {
+            "heading": "Sign up for our emails"
+          }
+        },
+        "paragraph_2": {
+          "type": "paragraph",
+          "settings": {
+            "text": "<p>Be the first to know about new arrivals and exclusive offers.</p>"
+          }
+        },
+        "email_form_3": {
+          "type": "email_form",
+          "settings": {}
+        }
+      },
+      "block_order": [
+        "heading_1",
+        "paragraph_2",
+        "email_form_3"
+      ],
+      "settings": {}
+    }
+  },
+  "order": [
+    "main",
+    "image_banner",
+    "slideshow",
+    "rich_text",
+    "multicolumn",
+    "multirow",
+    "collage",
+    "collection_list",
+    "featured_product",
+    "comparison",
+    "size_guide",
+    "collapsible_content",
+    "email_signup_banner"
+  ]
+}

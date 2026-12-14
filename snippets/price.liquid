@@ -1,0 +1,123 @@
+{% doc %}
+  Renders a consistent price (sale, sold out, "from", unit price).
+
+  Pass `variant` on the product page so the price tracks the selected variant.
+  Without it the product-level (minimum) price is shown, which is what listings
+  want alongside the "From" prefix.
+
+  Every amount honours the theme setting Currency format > Show currency codes.
+
+  @param {object} product - product object
+  @param {object} [variant] - show this variant's price instead of the product minimum
+  @param {number} [price] - raw price when no product is given
+  @param {boolean} [show_from] - write "From 12 €" when the price varies (default true)
+
+  @example
+  {% render 'price', product: product %}
+  {% render 'price', product: product, variant: current_variant, show_from: false %}
+{% enddoc %}
+
+{%- liquid
+  assign show_from = show_from | default: true, allow_false: true
+  if variant
+    assign p = variant.price
+    assign compare = variant.compare_at_price
+    assign varies = false
+    assign available = variant.available
+    assign sel_variant = variant
+  elsif product
+    assign p = product.price
+    assign compare = product.compare_at_price
+    assign varies = product.price_varies
+    assign available = product.available
+    assign sel_variant = product.selected_or_first_available_variant
+  else
+    assign p = price
+    assign compare = null
+    assign varies = false
+    assign available = true
+    assign sel_variant = null
+  endif
+  assign on_sale = false
+  if compare and compare > p
+    assign on_sale = true
+  endif
+
+  # Theme setting: Currency format > Show currency codes. Liquid has no dynamic
+  # filter name, so both formats are resolved up front and printed as strings.
+  if settings.currency_code_enabled
+    assign amount = p | money_with_currency
+    assign compare_amount = compare | money_with_currency
+    assign unit_amount = sel_variant.unit_price | money_with_currency
+  else
+    assign amount = p | money
+    assign compare_amount = compare | money
+    assign unit_amount = sel_variant.unit_price | money
+  endif
+
+  # Omnibus (EU): the lowest price of the 30 days before the reduction, from
+  # the flyer.prior_price metafield (money, storefront access) of the variant,
+  # or of the product. See docs/INSTALLATION.md.
+  assign prior_amount = blank
+  if on_sale and sel_variant
+    assign prior = sel_variant.metafields.flyer.prior_price.value
+    if prior == blank and product
+      assign prior = product.metafields.flyer.prior_price.value
+    endif
+    if prior != blank
+      if settings.currency_code_enabled
+        assign prior_amount = prior | money_with_currency
+      else
+        assign prior_amount = prior | money
+      endif
+    endif
+  endif
+-%}
+
+{%- comment -%}
+  The amount is always rendered, including when unavailable: hiding it left the
+  product page with no price at all on a fully sold-out product. Availability is
+  conveyed by the card badge, the buy button, and the hidden label below.
+{%- endcomment -%}
+<span
+  class="fl-price{% if on_sale %} fl-price--sale{% endif %}{% unless available %} fl-price--soldout{% endunless %}"
+>
+  {%- unless available -%}
+    <span class="visually-hidden">{{ 'products.card.sold_out' | t }}</span>
+  {%- endunless -%}
+  {%- if on_sale -%}
+    <span class="visually-hidden">{{ 'products.card.sale_price' | t }}</span>
+  {%- endif -%}
+  {%- if show_from and varies -%}
+    <span class="fl-price__current">{{ 'products.card.from_price_html' | t: price: amount }}</span>
+  {%- else -%}
+    <span class="fl-price__current">{{ amount }}</span>
+  {%- endif -%}
+  {%- if on_sale -%}
+    <s class="fl-price__compare">
+      <span class="visually-hidden">{{ 'products.card.regular_price' | t }}</span>
+      {{- compare_amount -}}
+    </s>
+  {%- endif -%}
+  {%- if prior_amount != blank -%}
+    <span class="fl-price__prior">{{ 'products.card.prior_price_html' | t: price: prior_amount }}</span>
+  {%- endif -%}
+  {%- comment -%}
+    Unit price, written here rather than rendered from snippets/unit-price
+    (same sentences): listing loops render this snippet (predictive search,
+    quick order list), and a render under it was one level too many. The
+    product card writes the same markup itself; keep both in step.
+  {%- endcomment -%}
+  {%- if sel_variant.unit_price_measurement -%}
+    {%- liquid
+      assign unit_ref = sel_variant.unit_price_measurement.reference_unit
+      if sel_variant.unit_price_measurement.reference_value != 1
+        assign unit_ref = sel_variant.unit_price_measurement.reference_value | append: sel_variant.unit_price_measurement.reference_unit
+      endif
+    -%}
+    <span class="fl-price__unit">
+      <span class="visually-hidden">{{ 'products.product.unit_price_label_html' | t: price: unit_amount, unit: unit_ref }}</span>
+      <span aria-hidden="true">{{ 'products.product.unit_price_value_html' | t: price: unit_amount, unit: unit_ref }}</span>
+    </span>
+  {%- endif -%}
+</span>

@@ -1,0 +1,125 @@
+<!doctype html>
+{%- liquid
+  # Right-to-left languages (Arabic, Hebrew, Persian, Urdu…) set the page's
+  # direction; the theme's logical properties then follow it.
+  assign text_dir = 'ltr'
+  assign rtl_languages = 'ar,arc,ckb,dv,fa,he,ku,ps,sd,ug,ur,yi' | split: ','
+  assign locale_base = request.locale.iso_code | split: '-' | first
+  if rtl_languages contains locale_base
+    assign text_dir = 'rtl'
+  endif
+-%}
+<html class="no-js" lang="{{ request.locale.iso_code }}" dir="{{ text_dir }}">
+  <head>
+    <meta charset="utf-8">
+    {%- comment -%}
+      Set before the first paint: what JavaScript will change (slideshow track,
+      controls, buttons that only serve without JS) takes its final layout at
+      once, so nothing jumps when the scripts run (layout shift).
+    {%- endcomment -%}
+    <script>
+      document.documentElement.classList.replace('no-js', 'js');
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="only light">
+    {%- assign default_scheme = settings.color_schemes | first -%}
+    <meta name="theme-color" content="{{ default_scheme.settings.background }}">
+
+    {% render 'css-variables' %}
+
+    {%- comment -%}
+      No preconnect: font_url serves the fonts from the store's own domain
+      (/cdn/fonts/), and a hint to fonts.shopifycdn.com opened a connection
+      that nothing used.
+    {%- endcomment -%}
+    {%- comment -%}
+      One font preload at most. The first image of the hero, the banner and
+      the product gallery is preloaded too (image_tag preload: true, sent in
+      a Link header), and two preloads per page is the ceiling: more of them
+      share the first round trips and delay the image they were meant to
+      speed up. The heading face is the one preloaded: headings are the
+      largest text above the fold and their swap shows most. Every face is
+      declared with font-display: swap and a size-adjusted local fallback
+      (snippets/css-variables), so the text paints at once either way. With
+      a system heading font, the body face takes its place.
+    {%- endcomment -%}
+    {%- liquid
+      assign preload_font = settings.type_heading_font
+      if preload_font.system?
+        assign preload_font = settings.type_body_font
+      endif
+    -%}
+    {% unless preload_font.system? %}
+      {{ preload_font | font_url | preload_tag: as: 'font', crossorigin: 'anonymous' }}
+    {% endunless %}
+
+    {%- comment -%}
+      No preload hint on the stylesheet: it is render-blocking in the <head>
+      anyway, and two preloads at most (one font, the LCP image) keep the
+      image ahead.
+    {%- endcomment -%}
+    {{ 'critical.css' | asset_url | stylesheet_tag }}
+
+    {% if settings.wishlist_enabled %}
+      <script src="{{ 'wishlist.js' | asset_url }}" defer></script>
+    {% endif %}
+
+    {% if settings.favicon %}
+      <link rel="icon" href="{{ settings.favicon | image_url: width: 96, height: 96 }}">
+    {% else %}
+      {%- comment -%} Stops browsers requesting /favicon.ico (a 404 on every page). {%- endcomment -%}
+      {%- assign empty_icon = 'data:,' -%}
+      <link rel="icon" href="{{ empty_icon }}">
+    {% endif %}
+
+    {% render 'meta-tags' %}
+
+    {{ content_for_header }}
+  </head>
+
+  <body{% if settings.section_numbering %} class="fl-numbered"{% endif %}>
+    <a href="#MainContent" class="skip-link">{{ 'accessibility.page.skip_to_content' | t }}</a>
+
+    {% sections 'header-group' %}
+
+    <main id="MainContent" role="main" tabindex="-1">
+      {{ content_for_layout }}
+    </main>
+
+    {% sections 'footer-group' %}
+    {% render 'first-screen-images' %}
+
+    {% if settings.cart_type == 'drawer' and template.name != 'cart' %}
+      {% section 'cart-drawer' %}
+    {% endif %}
+
+    {% if settings.quick_view_enabled %}
+      {% render 'quick-view-dialog' %}
+    {% endif %}
+    {% render 'autofocus-fallback' %}
+    {% render 'form-helpers' %}
+    {% render 'standard-events' %}
+    {% render 'overlay-history' %}
+    {% render 'rte-tables' %}
+    {% render 'focus-into-view' %}
+
+    {%- if request.design_mode -%}
+      <script>
+        // Theme editor: the block the merchant picks is shown, whatever the
+        // section. A FAQ answer or a collapsible row opens (closed <details>),
+        // and a rail that scrolls sideways (collections, lookbook,
+        // testimonials) brings the block into view. The slideshow and the
+        // announcement bar move to their own slide in their own handler.
+        document.addEventListener('shopify:block:select', function (event) {
+          const block = event.target;
+          if (!block || !block.getElementsByTagName) return;
+          if (block.tagName === 'DETAILS') block.open = true;
+          Array.prototype.forEach.call(block.getElementsByTagName('details'), function (details) {
+            details.open = true;
+          });
+          if (block.scrollIntoView) block.scrollIntoView({ block: 'nearest', inline: 'center' });
+        });
+      </script>
+    {%- endif -%}
+  </body>
+</html>

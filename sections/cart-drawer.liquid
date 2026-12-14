@@ -1,0 +1,1991 @@
+{% comment %}
+  FLYER — Cart drawer. The global AJAX cart system.
+  Rendered statically from theme.liquid when settings.cart_type == 'drawer'.
+  - Intercepts submits of [data-quick-add] and [data-product-form] forms.
+  - Re-renders itself through the Section Rendering API (?sections=cart-drawer),
+    always from the cart URL; the page itself only carries an empty shell, and
+    the contents are loaded on the first opening (load_content).
+  - Dispatches document event 'fl:cart:change' with detail: { itemCount, failed }
+    (failed: the cart was re-read after Shopify refused an add or a change).
+  - [data-cart-open] elements open it; everything degrades to /cart without JS.
+  Theme settings: Cart > Colour scheme, Show vendor, Enable order note,
+  Collection shown in an empty cart. Drawer border/shadow come from the
+  Drawers settings through the shared .fl-drawer class.
+  Section setting: Show gift option (cart attribute "Gift").
+{% endcomment %}
+
+{%- liquid
+  # Theme setting: Currency format > Show currency codes. Liquid has no dynamic
+  # filter name, so the cart total is resolved once here.
+  if settings.currency_code_enabled
+    assign cart_total = cart.total_price | money_with_currency
+  else
+    assign cart_total = cart.total_price | money
+  endif
+
+  # The lines, suggestions and totals are rendered when the drawer is first
+  # opened, through the Section Rendering API from the cart URL (refresh(),
+  # addToCart() and changeLine() all ask for /cart). The layout never renders
+  # the drawer on the cart page itself, so the cart template only means such
+  # a render here. The theme editor shows the full drawer at once.
+  assign load_content = false
+  if template.name == 'cart' or request.design_mode
+    assign load_content = true
+  endif
+-%}
+
+<fl-cart-drawer
+  class="fl-cart"
+  data-add-url="{{ routes.cart_add_url }}"
+  data-change-url="{{ routes.cart_change_url }}"
+  data-update-url="{{ routes.cart_update_url }}"
+  data-cart-url="{{ routes.cart_url }}"
+  data-root-url="{{ routes.root_url }}"
+  data-error-text="{{ 'cart.item.update_error' | t }}"
+  data-note-error-text="{{ 'cart.note.save_error' | t }}"
+  data-gift-error-text="{{ 'cart.gift.save_error' | t }}"
+  data-adding-text="{{ 'products.product.adding' | t }}"
+  data-added-text="{{ 'products.product.added_to_cart' | t }}"
+>
+  <div class="fl-overlay" data-cart-close aria-hidden="true"></div>
+
+  {% comment %}
+    aria-labelledby points at the title TEXT only, not at the whole <h2>: the
+    heading also carries the item count twice (visible badge + spoken count),
+    which made the dialog announce itself as "Your cart 4 4 items".
+    aria-label is the fallback for the frame in which the Section Rendering
+    API has just replaced [data-cart-inner] and the referenced node does not
+    exist yet; aria-labelledby wins over it again as soon as it is back. Both
+    resolve through the same translation key, so the name is never English on
+    a French storefront.
+  {% endcomment %}
+  <div
+    class="fl-cart__panel fl-drawer color-{{ settings.cart_color_scheme }}"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="FlCartDrawerHeading"
+    aria-label="{{ 'cart.general.drawer_title' | t }}"
+    tabindex="-1"
+    data-cart-panel
+  >
+    <div class="fl-cart__inner" data-cart-inner>
+      {%- comment -%}
+        shopify:cart:view at each opening of the drawer (context dialog); the
+        payload is rendered again with the drawer, so it follows the cart.
+      {%- endcomment -%}
+      <fl-view-event view-event-trigger="manual" view-event-payload='{{ cart | standard_event_data: 'view', context: 'dialog' | escape }}' data-cart-view></fl-view-event>
+      <div class="fl-cart__head">
+        <h2 class="fl-cart__title">
+          <span id="FlCartDrawerHeading">{{ 'cart.general.drawer_title' | t }}</span>
+          <span class="fl-cart__count" aria-hidden="true">{{ cart.item_count }}</span>
+          <span class="visually-hidden">{{ 'cart.general.item_count' | t: count: cart.item_count }}</span>
+        </h2>
+        <button
+          type="button"
+          class="fl-cart__close"
+          data-cart-close
+          aria-label="{{ 'accessibility.dialog.close_button' | t }}"
+        >
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true" focusable="false">
+            <path d="M3 3l12 12M15 3 3 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="fl-cart__body">
+        {%- if load_content == false -%}
+          {%- comment -%} Replaced by the cart's contents on the first opening (see load()). {%- endcomment -%}
+          <p class="fl-cart__loading" role="status" data-cart-pending>{{ 'accessibility.status.loading' | t }}</p>
+        {%- elsif cart.item_count == 0 -%}
+          <div class="fl-cart__empty">
+            <p class="fl-cart__empty-text">{{ 'cart.general.empty_cart' | t }}</p>
+            <a href="{{ routes.all_products_collection_url }}" class="fl-btn fl-btn--secondary">
+              {{ 'cart.general.continue_shopping' | t }}
+            </a>
+          </div>
+
+          {%- comment -%}
+            Theme setting: Cart > Collection shown in an empty cart.
+          {%- endcomment -%}
+          {%- liquid
+            assign empty_collection = settings.cart_drawer_collection
+            # default: 0 keeps the comparison an integer one when no collection
+            # is picked, where products.size is nil.
+            assign rec_count = empty_collection.products.size | default: 0
+          -%}
+          {%- if rec_count > 0 -%}
+            <div class="fl-cart__recs">
+              <h3 class="fl-eyebrow">{{ empty_collection.title | escape }}</h3>
+              <ul class="fl-product-grid fl-cart__recs-grid" role="list">
+                {%- for recommendation in empty_collection.products limit: 4 -%}
+                  <li class="fl-cart__recs-cell">
+                    {% render 'product-card',
+                      product: recommendation,
+                      show_quick_add: false,
+                      heading_level: 'h4',
+                      sizes: '(max-width: 480px) 45vw, 180px'
+                    %}
+                  </li>
+                {%- endfor -%}
+              </ul>
+            </div>
+          {%- endif -%}
+        {%- else -%}
+          <ul class="fl-cart__items" role="list">
+            {%- for item in cart.items -%}
+              {%- liquid
+                assign item_title = item.product.title | escape
+                if settings.currency_code_enabled
+                  assign line_price = item.final_line_price | money_with_currency
+                  assign line_compare = item.original_line_price | money_with_currency
+                  assign unit_measure = item.unit_price | money_with_currency
+                  assign each_price = item.final_price | money_with_currency
+                else
+                  assign line_price = item.final_line_price | money
+                  assign line_compare = item.original_line_price | money
+                  assign unit_measure = item.unit_price | money
+                  assign each_price = item.final_price | money
+                endif
+              -%}
+              <li
+                class="fl-cart__item{% if item.parent_relationship.parent %} fl-cart__item--nested{% endif %}"
+                {% if item.parent_relationship.parent %}
+                  data-parent-key="{{ item.parent_relationship.parent.key }}"
+                {% endif %}
+              >
+                <a class="fl-cart__thumb" href="{{ item.url }}" tabindex="-1" aria-hidden="true">
+                  {%- if item.image -%}
+                    {{
+                      item.image
+                      | image_url: width: 144
+                      | image_tag: widths: '72, 144', sizes: '72px', loading: 'lazy', alt: ''
+                    }}
+                  {%- endif -%}
+                </a>
+
+                <div class="fl-cart__details">
+                  {%- comment -%}Theme setting: Cart > Show vendor.{%- endcomment -%}
+                  {%- if settings.cart_show_vendor and item.product.vendor != blank -%}
+                    <span class="fl-cart__item-vendor">{{ item.product.vendor | escape }}</span>
+                  {%- endif -%}
+
+                  <a class="fl-cart__item-title" href="{{ item.url }}">
+                    {%- if item.parent_relationship.parent -%}
+                      <span class="visually-hidden">
+                        {{- 'products.product.nested_label' | t: title: item.product.title, parent_title: item.parent_relationship.parent.product.title -}}
+                      </span>
+                      <span aria-hidden="true">{{ item_title }}</span>
+                    {%- else -%}
+                      {{ item_title }}
+                    {%- endif -%}
+                  </a>
+
+                  {%- unless item.product.has_only_default_variant -%}
+                    <span class="fl-cart__item-options">
+                      {%- for option in item.options_with_values -%}
+                        {{ 'general.format.label_value' | t: label: option.name, value: option.value }}
+                        {%- unless forloop.last %} · {% endunless -%}
+                      {%- endfor -%}
+                    </span>
+                  {%- endunless -%}
+
+                  {%- comment -%} Bundle (Shopify Bundles, Cart Transform): what the line contains. {%- endcomment -%}
+                  {%- if item.item_components.size > 0 -%}
+                    <ul class="fl-cart__components" role="list" aria-label="{{ 'cart.item.components_label' | t }}">
+                      {%- for component in item.item_components -%}
+                        <li>
+                          {%- if component.quantity > 1 -%}
+                            {{ 'cart.item.component_with_quantity' | t: title: component.title, quantity: component.quantity }}
+                          {%- else -%}
+                            {{ component.title | escape }}
+                          {%- endif -%}
+                        </li>
+                      {%- endfor -%}
+                    </ul>
+                  {%- endif -%}
+
+                  {%- comment -%}
+                    Line item properties (engraving, gift message… set by apps or
+                    custom product forms) and the subscription plan. A property
+                    whose name starts with an underscore is private by Shopify
+                    convention and stays hidden; an uploaded file is a link.
+                  {%- endcomment -%}
+                  {%- liquid
+                    assign visible_properties = 0
+                    for property in item.properties
+                      assign property_first_char = property.first | slice: 0
+                      if property.last != blank and property_first_char != '_'
+                        assign visible_properties = visible_properties | plus: 1
+                      endif
+                    endfor
+                  -%}
+                  {%- if visible_properties > 0 -%}
+                    <ul class="fl-cart__item-properties" role="list">
+                      {%- for property in item.properties -%}
+                        {%- assign property_first_char = property.first | slice: 0 -%}
+                        {%- if property.last != blank and property_first_char != '_' -%}
+                          <li>
+                            {{ 'general.format.label_colon' | t: label: property.first }}
+                            {% if property.last contains '/uploads/' -%}
+                              <a href="{{ property.last | escape }}" rel="nofollow">
+                                {{- property.last | split: '/' | last | escape -}}
+                              </a>
+                            {%- else -%}
+                              {{ property.last | escape }}
+                            {%- endif %}
+                          </li>
+                        {%- endif -%}
+                      {%- endfor -%}
+                    </ul>
+                  {%- endif -%}
+
+                  {%- if item.selling_plan_allocation -%}
+                    <span class="fl-cart__item-plan">{{ item.selling_plan_allocation.selling_plan.name | escape }}</span>
+                  {%- endif -%}
+
+                  <span class="fl-cart__item-price">
+                    {%- comment -%}
+                      Two amounts side by side are only readable if both are
+                      named: the struck-through one as the regular price, the
+                      one that applies as the sale price.
+                    {%- endcomment -%}
+                    {%- if item.original_line_price != item.final_line_price -%}
+                      <s class="fl-cart__item-compare">
+                        <span class="visually-hidden">{{ 'products.card.regular_price' | t }}</span>
+                        {{- line_compare -}}
+                      </s>
+                      <span>
+                        <span class="visually-hidden">{{ 'products.card.sale_price' | t }}</span>
+                        {{- line_price -}}
+                      </span>
+                    {%- else -%}
+                      <span>{{ line_price }}</span>
+                    {%- endif -%}
+                  </span>
+
+                  {%- comment -%}
+                    Price per item, as the cart page prints it in its own
+                    column. The drawer has a single stacked column, so it only
+                    appears once the quantity makes it differ from the line
+                    price above, and says so in words rather than by position.
+                  {%- endcomment -%}
+                  {%- if item.quantity > 1 -%}
+                    <span class="fl-cart__item-each">
+                      {{- 'cart.item.price_each_html' | t: price: each_price -}}
+                    </span>
+                  {%- endif -%}
+
+                  {%- comment -%}
+                    Unit price (EU price indication), with the same markup and
+                    rules as the cart page: inside [data-cart-inner], so it
+                    follows every quantity change.
+                  {%- endcomment -%}
+                  {%- if item.unit_price_measurement -%}
+                    {% render 'unit-price', price: unit_measure, measurement: item.unit_price_measurement, class: 'fl-cart__unit-measure' %}
+                  {%- endif -%}
+
+                  {%- if item.line_level_discount_allocations.size > 0 -%}
+                    <ul class="fl-cart__discounts" role="list">
+                      {%- for allocation in item.line_level_discount_allocations -%}
+                        {%- liquid
+                          if settings.currency_code_enabled
+                            assign allocation_amount = allocation.amount | money_with_currency
+                          else
+                            assign allocation_amount = allocation.amount | money
+                          endif
+                        -%}
+                        <li class="fl-cart__discount">
+                          <span class="visually-hidden">{{ 'cart.summary.discount_named' | t: title: allocation.discount_application.title }}</span>
+                          <span aria-hidden="true">{{ allocation.discount_application.title | escape }}</span>
+                          (−{{ allocation_amount }})
+                        </li>
+                      {%- endfor -%}
+                    </ul>
+                  {%- endif -%}
+
+                  <div class="fl-cart__item-row">
+                    <div class="fl-cart__qty">
+                      <button
+                        type="button"
+                        class="fl-cart__qty-btn"
+                        data-cart-minus
+                        data-key="{{ item.key }}"
+                        data-line="{{ forloop.index }}"
+                        data-qty="{{ item.quantity }}"
+                        data-step="{{ item.variant.quantity_rule.increment }}"
+                        data-min="{{ item.variant.quantity_rule.min }}"
+                        {% unless item.instructions.can_update_quantity %}
+                          disabled
+                        {% endunless %}
+                        aria-label="{{ 'products.product.decrease_quantity' | t: title: item_title }}"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true" focusable="false">
+                          <path d="M2.5 7h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                        </svg>
+                      </button>
+                      <label class="visually-hidden" for="FlCartDrawerQty-{{ forloop.index }}">
+                        {{- 'cart.item.quantity' | t }} — {{ item_title -}}
+                      </label>
+                      <input
+                        id="FlCartDrawerQty-{{ forloop.index }}"
+                        class="fl-cart__qty-input"
+                        type="number"
+                        inputmode="numeric"
+                        min="0"
+                        step="{{ item.variant.quantity_rule.increment }}"
+                        data-min="{{ item.variant.quantity_rule.min }}"
+                        {% if item.variant.quantity_rule.max != nil %}
+                          max="{{ item.variant.quantity_rule.max }}"
+                        {% endif %}
+                        value="{{ item.quantity }}"
+                        aria-describedby="FlCartDrawerQtyRules-{{ forloop.index }} FlCartDrawerQtyError-{{ forloop.index }}"
+                        data-cart-qty
+                        data-key="{{ item.key }}"
+                        data-line="{{ forloop.index }}"
+                        data-qty="{{ item.quantity }}"
+                        {% unless item.instructions.can_update_quantity %}
+                          disabled
+                        {% endunless %}
+                      >
+                      <button
+                        type="button"
+                        class="fl-cart__qty-btn"
+                        data-cart-plus
+                        data-key="{{ item.key }}"
+                        data-line="{{ forloop.index }}"
+                        data-qty="{{ item.quantity }}"
+                        data-step="{{ item.variant.quantity_rule.increment }}"
+                        {% if item.variant.quantity_rule.max != nil %}
+                          data-max="{{ item.variant.quantity_rule.max }}"
+                        {% endif %}
+                        {% unless item.instructions.can_update_quantity %}
+                          disabled
+                        {% endunless %}
+                        aria-label="{{ 'products.product.increase_quantity' | t: title: item_title }}"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true" focusable="false">
+                          <path d="M2.5 7h9M7 2.5v9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                        </svg>
+                      </button>
+                    </div>
+
+                    {%- if item.instructions.can_remove -%}
+                      <a
+                        class="fl-cart__remove"
+                        href="{{ item.url_to_remove }}"
+                        data-cart-remove
+                        data-key="{{ item.key }}"
+                        data-line="{{ forloop.index }}"
+                        aria-label="{{ 'cart.item.remove_named' | t: title: item_title }}"
+                      >
+                        {{- 'cart.item.remove_button' | t -}}
+                      </a>
+                    {%- endif -%}
+                  </div>
+                  {%- assign drawer_rules_id = 'FlCartDrawerQtyRules-' | append: forloop.index -%}
+                  {% render 'quantity-rules', variant: item.variant, id: drawer_rules_id %}
+                  <p class="fl-field__error" id="FlCartDrawerQtyError-{{ forloop.index }}" data-qty-error-for="{{ item.key }}" data-line="{{ forloop.index }}" hidden></p>
+                </div>
+              </li>
+            {%- endfor -%}
+          </ul>
+        {%- endif -%}
+      </div>
+
+      {%- if load_content and cart.item_count > 0 -%}
+        <div class="fl-cart__foot">
+          {%- comment -%}
+            Order-level discounts, as on the cart page: without these rows the
+            subtotal (already discounted) did not match the sum of the lines.
+          {%- endcomment -%}
+          {%- liquid
+            if settings.currency_code_enabled
+              assign cart_subtotal = cart.items_subtotal_price | money_with_currency
+            else
+              assign cart_subtotal = cart.items_subtotal_price | money
+            endif
+          -%}
+          <div class="fl-cart__subtotal">
+            <span>{{ 'cart.summary.subtotal' | t }}</span>
+            <span>{{ cart_subtotal }}</span>
+          </div>
+          {%- if cart.cart_level_discount_applications.size > 0 -%}
+            <ul class="fl-cart__discount-rows" role="list">
+              {%- for application in cart.cart_level_discount_applications -%}
+                {%- liquid
+                  if settings.currency_code_enabled
+                    assign discount_amount = application.total_allocated_amount | money_with_currency
+                  else
+                    assign discount_amount = application.total_allocated_amount | money
+                  endif
+                -%}
+                <li class="fl-cart__discount-row">
+                  <span>
+                    <span class="visually-hidden">{{ 'cart.summary.discount_named' | t: title: application.title }}</span>
+                    <span aria-hidden="true">{{ application.title | escape }}</span>
+                  </span>
+                  <span>−{{ discount_amount }}</span>
+                </li>
+              {%- endfor -%}
+            </ul>
+          {%- endif -%}
+
+          {%- if cart.cart_level_discount_applications.size > 0 -%}
+            <div class="fl-cart__subtotal fl-cart__subtotal--total">
+              <span>{{ 'cart.summary.total' | t }}</span>
+              <span>{{ cart_total }}</span>
+            </div>
+          {%- endif -%}
+          {%- if cart.checkout_charge_amount != cart.total_price -%}
+            {%- liquid
+              assign due_later_amount = cart.total_price | minus: cart.checkout_charge_amount
+              if settings.currency_code_enabled
+                assign due_today = cart.checkout_charge_amount | money_with_currency
+                assign due_later = due_later_amount | money_with_currency
+              else
+                assign due_today = cart.checkout_charge_amount | money
+                assign due_later = due_later_amount | money
+              endif
+            -%}
+            <div class="fl-cart__subtotal fl-cart__subtotal--due">
+              <span>{{ 'cart.summary.due_today' | t }}</span>
+              <span>{{ due_today }}</span>
+            </div>
+            <div class="fl-cart__subtotal fl-cart__subtotal--due">
+              <span>{{ 'cart.summary.due_later' | t }}</span>
+              <span>{{ due_later }}</span>
+            </div>
+          {%- endif -%}
+          {%- liquid
+            assign shipping_policy_url = ''
+            if shop.shipping_policy.body != blank
+              assign shipping_policy_url = shop.shipping_policy.url
+            endif
+          -%}
+          {% render 'tax-note',
+            taxes_included: cart.taxes_included,
+            duties_included: cart.duties_included,
+            shipping_policy_url: shipping_policy_url,
+            class: 'fl-cart__taxes'
+          %}
+
+          {% form 'cart', cart, class: 'fl-cart__form' %}
+            {%- comment -%} Shop Pay Installments, under the totals; empty when the cart is not eligible. {%- endcomment -%}
+            {{ form | payment_terms }}
+            {%- if settings.cart_show_note -%}
+              <details
+                class="fl-cart__note"
+                {% if cart.note != blank %}
+                  open
+                {% endif %}
+              >
+                <summary class="fl-cart__note-toggle">{{ 'cart.note.note_label' | t }}</summary>
+                {%- comment -%} The summary shows the wording, but a summary cannot label a field. {%- endcomment -%}
+                <label class="visually-hidden" for="FlCartDrawerNote">{{ 'cart.note.note_label' | t }}</label>
+                <textarea
+                  id="FlCartDrawerNote"
+                  class="fl-textarea fl-cart__note-field"
+                  name="note"
+                  rows="2"
+                  placeholder="{{ 'cart.note.note_placeholder' | t }}"
+                  data-cart-note
+                >{{ cart.note | escape }}</textarea>
+              </details>
+            {%- endif -%}
+            {%- comment -%}
+              Section setting: Show gift option. A cart attribute, saved as soon
+              as it changes (saveGift()) and sent again with Check out; the
+              empty hidden field clears it when the box is unticked.
+            {%- endcomment -%}
+            {%- if section.settings.show_gift_option -%}
+              <div class="fl-cart__gift">
+                <input type="hidden" name="attributes[Gift]" value="">
+                <input
+                  type="checkbox"
+                  id="FlCartDrawerGift"
+                  class="fl-cart__gift-input"
+                  name="attributes[Gift]"
+                  value="{{ 'cart.gift.attribute_value' | t }}"
+                  {% if cart.attributes['Gift'] != blank %}
+                    checked
+                  {% endif %}
+                  data-cart-gift
+                >
+                <label class="fl-cart__gift-label" for="FlCartDrawerGift">{{ 'cart.gift.checkbox_label' | t }}</label>
+              </div>
+            {%- endif -%}
+            <button type="submit" name="checkout" class="fl-btn fl-cart__checkout">
+              {{ 'cart.general.checkout_button' | t }}
+            </button>
+            <a class="fl-cart__view" href="{{ routes.cart_url }}">{{ 'cart.general.view_cart' | t }}</a>
+          {% endform %}
+          {%- comment -%} Accelerated checkouts (Shop Pay, Apple Pay…), as on the cart page. {%- endcomment -%}
+          {%- if additional_checkout_buttons -%}
+            <div class="fl-cart__dynamic-checkout">
+              {{ content_for_additional_checkout_buttons }}
+            </div>
+          {%- endif -%}
+        </div>
+      {%- endif -%}
+    </div>
+
+    <p class="fl-cart__status" role="status" aria-live="polite" data-cart-status></p>
+    <p class="fl-cart__status fl-cart__status--error" role="alert" data-cart-error></p>
+  </div>
+  {%- comment -%}
+    Outside the dialog: a failure shown on the page while the drawer stays
+    closed (an add sent offline, its message under the quantity field) is
+    read from here. The regions above live in the hidden panel.
+  {%- endcomment -%}
+  <p class="visually-hidden" role="alert" data-cart-page-alert></p>
+</fl-cart-drawer>
+
+{% stylesheet %}
+  .fl-cart {
+    display: block;
+  }
+
+  :root[data-fl-cart-lock] {
+    overflow: hidden;
+  }
+
+  .fl-cart.is-open .fl-overlay {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* Colour, border and shadow come from the cart colour scheme and the shared
+     .fl-drawer class, both applied on the panel in the markup. */
+  .fl-cart__panel {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    z-index: var(--z-index-drawer);
+    display: flex;
+    flex-direction: column;
+    width: min(420px, 100%);
+    transform: translateX(100%);
+    visibility: hidden;
+    transition: transform 0.3s ease, visibility 0s linear 0.3s;
+  }
+
+  .fl-cart.is-open .fl-cart__panel {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.3s ease;
+  }
+
+  .fl-cart__inner {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .fl-cart__head {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .fl-cart__title {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: var(--font-size-xl);
+  }
+
+  .fl-cart__count {
+    font-size: var(--font-size-xs);
+    font-weight: 400;
+    color: var(--color-muted);
+  }
+
+  .fl-cart__close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 44px;
+    height: 44px;
+    margin-right: -12px;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: var(--radius-btn);
+    color: var(--color-ink);
+    cursor: pointer;
+    transition: color 0.15s ease;
+  }
+
+  @media (hover: hover) {
+    .fl-cart__close:hover {
+      color: var(--color-muted);
+    }
+  }
+
+  .fl-cart__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 24px;
+    overflow-y: auto;
+  }
+
+  /* Very short viewports (300-400% browser zoom, landscape phones): the footer
+     does not shrink, so Checkout was pushed below the fold with nothing to
+     scroll. The whole panel scrolls here instead of just the item list. */
+  @media (max-height: 520px) {
+    .fl-cart__inner {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .fl-cart__body {
+      overflow: visible;
+    }
+  }
+
+  .fl-cart__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    padding: 40px 0;
+    text-align: center;
+  }
+
+  .fl-cart__empty-text {
+    color: var(--color-muted);
+  }
+
+  .fl-cart__recs {
+    padding-top: 24px;
+    border-top: 1px solid var(--color-line);
+  }
+
+  /* The drawer is 420px wide whatever the viewport, so the shared grid is
+     pinned to two columns instead of following the page breakpoints. The
+     compound selector outranks .fl-product-grid’s own media queries. */
+  .fl-cart__recs-grid.fl-product-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .fl-cart__recs-cell {
+    min-width: 0;
+  }
+
+  /* First opening: the cart's lines replace this line within a moment. */
+  .fl-cart__loading {
+    margin: 0;
+    padding: 40px 0;
+    text-align: center;
+    color: var(--color-muted);
+  }
+
+  .fl-cart__items {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .fl-cart__item {
+    display: flex;
+    gap: 16px;
+  }
+
+  .fl-cart__thumb {
+    flex: 0 0 72px;
+    width: 72px;
+    aspect-ratio: var(--card-ratio);
+    overflow: hidden;
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+  }
+
+  .fl-cart__thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .fl-cart__details {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .fl-cart__item-title {
+    font-size: var(--font-size-md);
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  @media (hover: hover) {
+    .fl-cart__item-title:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .fl-cart__item-vendor {
+    font-size: var(--font-size-2xs);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  .fl-cart__item-options,
+  .fl-cart__item-plan,
+  .fl-cart__item-each,
+  .fl-cart__unit-measure {
+    font-size: var(--font-size-xs);
+    color: var(--color-muted);
+  }
+
+  /* Same lists as the cart page (.fl-cart-page__discounts). A long engraving
+     text or file name wraps inside the 420px panel instead of widening it. */
+  .fl-cart__item-properties,
+  .fl-cart__discounts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--font-size-xs);
+    color: var(--color-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .fl-cart__discounts {
+    margin-top: 4px;
+  }
+
+  /* Wraps like the cart page's .fl-cart-page__unit-price: at 320px with
+     currency codes on, the struck and final line prices do not fit side by
+     side in the 184px column, and each was split onto two lines instead. */
+  .fl-cart__item-price {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    font-size: var(--font-size-md);
+  }
+
+  .fl-cart__item-compare {
+    color: var(--color-muted);
+  }
+
+  .fl-cart__item-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 8px;
+  }
+
+  .fl-cart__qty {
+    display: inline-flex;
+
+    gap: 8px;
+    align-items: center;
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-btn);
+  }
+
+  .fl-cart__qty-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--color-ink);
+    cursor: pointer;
+    transition: color 0.15s ease;
+  }
+
+  @media (hover: hover) {
+    .fl-cart__qty-btn:hover {
+      color: var(--color-muted);
+    }
+  }
+
+  .fl-cart__qty-input {
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    text-align: center;
+    background: transparent;
+    border: 0;
+    color: var(--color-ink);
+    appearance: textfield;
+  }
+
+  .fl-cart__qty-input::-webkit-outer-spin-button,
+  .fl-cart__qty-input::-webkit-inner-spin-button {
+    margin: 0;
+    appearance: none;
+  }
+
+  .fl-cart__remove {
+    display: inline-flex;
+    align-items: center;
+    /* 44px minimum touch target, absorbed by negative margin so the visual
+       rhythm is unchanged. */
+    min-height: 44px;
+    padding-block: 0;
+    margin-block: -12px;
+    font-size: var(--font-size-xs);
+    color: var(--color-muted);
+    transition: color 0.15s ease;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-cart__remove {
+      min-height: 48px;
+    }
+  }
+
+  @media (hover: hover) {
+    .fl-cart__remove:hover {
+      color: var(--color-ink);
+    }
+  }
+
+  .fl-cart__foot {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 24px 20px;
+    border-top: 1px solid var(--color-line);
+  }
+
+  .fl-cart__discount-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+  }
+
+  .fl-cart__discount-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  /* A long one-word discount code wraps inside the 320px panel instead of
+     pushing its amount past the edge of the screen; the amount never breaks. */
+  .fl-cart__discount-row > span:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .fl-cart__discount-row > span:last-child {
+    flex-shrink: 0;
+  }
+
+  .fl-cart__subtotal {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    font-weight: 600;
+  }
+
+  .fl-cart__taxes {
+    margin: 0;
+    font-size: var(--font-size-xs);
+    color: var(--color-muted);
+  }
+
+  .fl-cart__form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .fl-cart__note-toggle {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+    cursor: pointer;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-cart__note-toggle {
+      min-height: 48px;
+    }
+  }
+
+  .fl-cart__note-toggle::-webkit-details-marker {
+    display: none;
+  }
+
+  .fl-cart__note[open] .fl-cart__note-toggle {
+    color: var(--color-ink);
+  }
+
+  .fl-cart__note-field {
+    margin-top: 4px;
+  }
+
+  .fl-cart__checkout {
+    width: 100%;
+  }
+
+  .fl-cart__gift {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    font-size: var(--font-size-sm);
+  }
+
+  .fl-cart__gift-input {
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
+    margin: 0;
+  }
+
+  .fl-cart__gift-label {
+    cursor: pointer;
+  }
+
+  /* Next to Check out: the full cart page, for the shopper who wants it. */
+  .fl-cart__view {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    font-size: var(--font-size-sm);
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .fl-cart__dynamic-checkout {
+    margin-block-start: 12px;
+  }
+
+  /* A line attached to another (add-on, bundle part) sits under its parent. */
+  .fl-cart__item.fl-cart__item--nested {
+    margin-block-start: -12px;
+    padding-inline-start: 24px;
+  }
+
+  /* The attached line reads as part of its parent: a smaller picture, closer. */
+  .fl-cart__item--nested .fl-cart__thumb {
+    flex-basis: 52px;
+    width: 52px;
+  }
+
+  .fl-cart__components {
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--font-size-xs);
+    color: var(--color-muted);
+  }
+
+  .fl-cart__status {
+    margin: 12px 24px 16px;
+    padding: 12px 16px;
+    border: 1px solid currentcolor;
+    border-radius: var(--radius-input);
+    background: var(--color-surface);
+    font-size: var(--font-size-sm);
+  }
+
+  .fl-cart__status:empty {
+    display: none;
+  }
+
+  /* Errors keep the same neutral surface as the confirmation — the wording
+     carries the meaning — but sit on the scheme's ink rather than the muted
+     border, so the two states are still distinguishable without colour alone.
+     Both use --color-ink on --color-surface, which every shipped scheme keeps
+     above 4.5:1. */
+  .fl-cart__status--error {
+    border-width: 2px;
+    font-weight: 500;
+  }
+
+  .fl-cart.is-busy .fl-cart__body,
+  .fl-cart.is-busy .fl-cart__foot {
+    opacity: 0.6;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fl-cart__panel,
+    .fl-cart.is-open .fl-cart__panel {
+      transition: none;
+    }
+  }
+{% endstylesheet %}
+
+{% javascript %}
+  class FlCartDrawer extends HTMLElement {
+    connectedCallback() {
+      // Listeners set here are removed together on disconnect, so a
+      // re-inserted element never stacks a second copy of them.
+      if (this.flListeners) this.flListeners.abort();
+      this.flListeners = new AbortController();
+      this.flSignal = this.flListeners.signal;
+      this.sectionId = 'cart-drawer';
+      this.panel = this.querySelector('[data-cart-panel]');
+      this.statusEl = this.querySelector('[data-cart-status]');
+      this.openerEl = null;
+      this.isBusy = false;
+
+      this.onDocClick = this.handleDocClick.bind(this);
+      this.onDocSubmit = this.handleDocSubmit.bind(this);
+      this.onKeydown = this.handleKeydown.bind(this);
+      this.onFieldChange = this.handleFieldChange.bind(this);
+      this.onFocusIn = this.handleFocusIn.bind(this);
+
+      document.addEventListener('click', this.onDocClick, { signal: this.flSignal });
+      document.addEventListener('submit', this.onDocSubmit, { signal: this.flSignal });
+      // Last line of defence for the focus trap: whatever moves focus out of an
+      // open drawer — a Tab the page swallowed, a script, the cookie-consent
+      // banner Shopify injects at the top of <body> — it comes straight back.
+      document.addEventListener('focusin', this.onFocusIn, { capture: true, signal: this.flSignal });
+      // Escape / Tab are bound on the document, not on the element: after a
+      // re-render the browser can park focus on <body>, and a listener scoped
+      // to the drawer would then never see the key.
+      // Capture phase: a third-party widget (consent banner, app embed) that
+      // stops propagation on keydown must not be able to disarm the trap.
+      document.addEventListener('keydown', this.onKeydown, { capture: true, signal: this.flSignal });
+      this.addEventListener('change', this.onFieldChange, { signal: this.flSignal });
+      // A typed quantity goes to the cart 250 ms after the last keystroke, focus
+      // kept in the field; a focused quantity is selected, so the digits typed
+      // replace it instead of being added to it.
+      this.onFieldInput = this.handleFieldInput.bind(this);
+      this.onQtyFocus = this.handleQtyFocus.bind(this);
+      this.addEventListener('input', this.onFieldInput, { signal: this.flSignal });
+      this.addEventListener('focusin', this.onQtyFocus, { signal: this.flSignal });
+      // Back/forward: the page can come from the browser's cache, with the
+      // cart as it was when it was left. Re-read it so the count and the
+      // drawer show the real cart.
+      this.onPageShow = (event) => {
+        if (event.persisted) this.refresh().catch(() => {});
+      };
+      window.addEventListener('pageshow', this.onPageShow, { signal: this.flSignal });
+      const nav = window.performance && performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+      if (nav && nav.type === 'back_forward') this.refresh().catch(() => {});
+
+      if (window.Shopify && window.Shopify.designMode) {
+        this.onSectionSelect = (event) => {
+          if (event.target.contains(this)) this.open();
+        };
+        this.onSectionDeselect = (event) => {
+          if (event.target.contains(this)) this.close();
+        };
+        document.addEventListener('shopify:section:select', this.onSectionSelect, { signal: this.flSignal });
+        document.addEventListener('shopify:section:deselect', this.onSectionDeselect, { signal: this.flSignal });
+      }
+    }
+
+    disconnectedCallback() {
+
+      if (this.flListeners) this.flListeners.abort();
+      document.removeEventListener('click', this.onDocClick);
+      document.removeEventListener('submit', this.onDocSubmit);
+      document.removeEventListener('keydown', this.onKeydown, true);
+      document.removeEventListener('focusin', this.onFocusIn, true);
+      window.removeEventListener('pageshow', this.onPageShow);
+      if (this.onSectionSelect) {
+        document.removeEventListener('shopify:section:select', this.onSectionSelect);
+        document.removeEventListener('shopify:section:deselect', this.onSectionDeselect);
+      }
+      document.documentElement.removeAttribute('data-fl-cart-lock');
+      if (this.focusTimer) window.clearTimeout(this.focusTimer);
+      if (this.statusTimer) window.clearTimeout(this.statusTimer);
+      if (this.qtyTimer) window.clearTimeout(this.qtyTimer);
+    }
+
+    handleDocClick(event) {
+      const opener = event.target.closest('[data-cart-open]');
+      if (opener) {
+        event.preventDefault();
+        this.open(opener);
+        // The cart may have changed since the page was rendered (another tab,
+        // a discount code, an app): the panel re-reads it as it opens, so it
+        // shows the same lines, note and discounts as the cart page. The
+        // first opening is the one that loads it (open() already asked).
+        this.load();
+        return;
+      }
+      if (!this.contains(event.target)) return;
+      if (event.target.closest('[data-cart-close]')) {
+        this.close();
+        return;
+      }
+      const control = event.target.closest('[data-cart-minus], [data-cart-plus], [data-cart-remove]');
+      if (!control) return;
+      event.preventDefault();
+      // The line is aimed at by its position: two identical add-ons under two
+      // parents share a key, and one variant can fill several lines.
+      const line = control.getAttribute('data-line');
+      if (!line) return;
+      if (control.disabled) return;
+      const current = parseInt(control.getAttribute('data-qty'), 10) || 0;
+      // The variant's quantity rule: steps of its increment, nothing between 0
+      // and its minimum, nothing over its maximum.
+      const step = parseInt(control.getAttribute('data-step'), 10) || 1;
+      const min = parseInt(control.getAttribute('data-min'), 10) || 1;
+      const max = parseInt(control.getAttribute('data-max'), 10);
+      let quantity = 0;
+      if (control.hasAttribute('data-cart-minus')) {
+        quantity = current - step;
+        if (quantity < min) quantity = 0;
+      }
+      if (control.hasAttribute('data-cart-plus')) {
+        quantity = Math.max(current + step, min);
+        if (!Number.isNaN(max)) quantity = Math.min(quantity, max);
+      }
+      this.changeLine(line, control.getAttribute('data-key'), quantity);
+    }
+
+    handleDocSubmit(event) {
+      const form = event.target.closest('[data-quick-add], [data-product-form]');
+      if (!form) return;
+      // While a previous add is still in flight, let the browser submit natively
+      // instead of swallowing the event: preventing it and then bailing on the
+      // isBusy guard lost the second add entirely on a fast double click.
+      if (this.isBusy) return;
+      event.preventDefault();
+      this.addToCart(form, event.submitter);
+    }
+
+    handleFieldChange(event) {
+      const qty = event.target.closest('[data-cart-qty]');
+      if (qty) {
+        // Fired by renderContents() replacing the field (see there): ignored.
+        if (this.rendering) return;
+        // Enter or leaving the field: sent now, the typing delay is dropped.
+        window.clearTimeout(this.qtyTimer);
+        this.qtyTimer = null;
+        const value = Math.max(0, parseInt(qty.value, 10) || 0);
+        this.changeLine(qty.getAttribute('data-line'), qty.getAttribute('data-key'), value);
+        return;
+      }
+      const note = event.target.closest('[data-cart-note]');
+      if (note) {
+        this.saveNote(note.value);
+        return;
+      }
+      const gift = event.target.closest('[data-cart-gift]');
+      if (gift) this.saveGift(gift);
+    }
+
+    handleFieldInput(event) {
+      const qty = event.target.closest('[data-cart-qty]');
+      if (!qty) return;
+      const line = qty.getAttribute('data-line');
+      window.clearTimeout(this.qtyTimer);
+      this.qtyTimer = window.setTimeout(() => this.commitQuantity(line), 250);
+    }
+
+    // The typed quantity of a line, 250 ms after the last keystroke. An empty
+    // field waits for more digits (Enter or leaving it still sends 0), and a
+    // request still running sends it once it is back.
+    commitQuantity(line) {
+      this.qtyTimer = null;
+      const input = this.querySelector('[data-cart-qty][data-line="' + line + '"]');
+      if (!input || input.value.trim() === '') return;
+      const value = Math.max(0, parseInt(input.value, 10) || 0);
+      if (value === (parseInt(input.getAttribute('data-qty'), 10) || 0)) return;
+      if (this.isBusy) {
+        this.qtyTimer = window.setTimeout(() => this.commitQuantity(line), 250);
+        return;
+      }
+      this.changeLine(line, input.getAttribute('data-key'), value);
+    }
+
+    handleQtyFocus(event) {
+      const qty = event.target.closest ? event.target.closest('[data-cart-qty]') : null;
+      // Focus put back after a re-render keeps the caret where it was.
+      if (!qty || this.keepCaret) return;
+      qty.select();
+      // A click would undo the selection on mouseup: that mouseup is cancelled.
+      qty.addEventListener('mouseup', (up) => up.preventDefault(), { once: true });
+    }
+
+    // True until the first opening has loaded the cart's contents.
+    isPending() {
+      return Boolean(this.querySelector('[data-cart-pending]'));
+    }
+
+    // One plain re-read at a time (first opening, cart button). When the first
+    // one fails, the panel says so instead of staying on "Loading".
+    load() {
+      if (!this.loadPromise) {
+        this.loadPromise = this.refresh()
+          .catch(() => {
+            if (this.isPending()) this.showError(this.dataset.errorText);
+          })
+          .finally(() => {
+            this.loadPromise = null;
+          });
+      }
+      return this.loadPromise;
+    }
+
+    handleKeydown(event) {
+      if (!this.classList.contains('is-open') || !this.panel) return;
+      // A modal <dialog> opened above the drawer owns the keyboard until it
+      // closes: the drawer cannot pull the focus back out of the top layer.
+      if (this.coveredByDialog()) return;
+      if (event.key === 'Escape' || event.key === 'Esc') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.close();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = this.getFocusable();
+      if (focusable.length === 0) {
+        event.preventDefault();
+        this.panel.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      // Anything that is not one of the panel's own focusable controls — the
+      // bare panel (tabindex="-1"), the scrim, <body> after a re-render, or an
+      // element the page moved focus to — is treated as "outside": the next Tab
+      // is redirected to an end of the ring instead of walking the document.
+      const index = focusable.indexOf(active);
+      if (index === -1) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey) {
+        if (index === 0) {
+          event.preventDefault();
+          last.focus();
+        }
+        return;
+      }
+      if (index === focusable.length - 1) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    handleFocusIn(event) {
+      if (!this.classList.contains('is-open')) return;
+      if (this.isRestoringFocus) return;
+      if (!this.panel) return;
+      if (this.coveredByDialog()) return;
+      const target = event.target;
+      if (target === this.panel || this.panel.contains(target)) return;
+      this.isRestoringFocus = true;
+      const focusable = this.getFocusable();
+      const fallback = focusable[0] || this.panel;
+      if (fallback) fallback.focus();
+      this.isRestoringFocus = false;
+    }
+
+    // Only a modal dialog sits in the top layer, out of reach of focus(); a
+    // non-modal one (a third-party banner) leaves the trap armed.
+    coveredByDialog() {
+      for (const dialog of document.querySelectorAll('dialog[open]')) {
+        if (this.contains(dialog)) continue;
+        try {
+          if (dialog.matches(':modal')) return true;
+        } catch {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    getFocusable() {
+      const selector =
+        'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+      const nodes = Array.prototype.slice.call(this.panel.querySelectorAll(selector));
+      const candidates = nodes.filter((el) => {
+        if (el.hasAttribute('aria-hidden') || el.closest('[aria-hidden="true"], [hidden]')) return false;
+        return true;
+      });
+      const visible = candidates.filter((el) => {
+        return el.offsetWidth > 0 || el.offsetHeight > 0 || el === document.activeElement;
+      });
+      // While the panel is still sliding in, offset sizes can read 0 for every
+      // control. Falling back to the unmeasured list keeps the trap armed on
+      // the very first Tab instead of collapsing to "no focusable element".
+      return visible.length > 0 ? visible : candidates;
+    }
+
+    focusPanel() {
+      // Move focus to the first control the shopper can actually act on —
+      // never the scrim, never the bare panel — on EVERY opening path (click,
+      // Enter on the cart link, automatic open after an add to cart).
+      // The panel is visibility:hidden until the open class has been painted,
+      // and a freshly re-rendered panel can take a frame more, so the attempt
+      // is repeated across frames AND timers until focus really landed inside.
+      if (this.focusTimer) {
+        window.clearTimeout(this.focusTimer);
+        this.focusTimer = null;
+      }
+      const delays = [0, 0, 16, 50, 120, 250, 400];
+      let step = 0;
+      // Focus resting on the bare panel does NOT count as done: that is exactly
+      // the state where the first Tab used to walk out of the drawer.
+      const landed = () => {
+        const active = document.activeElement;
+        return !!active && active !== this.panel && this.panel.contains(active);
+      };
+      const attempt = () => {
+        this.focusTimer = null;
+        if (!this.classList.contains('is-open') || !this.panel) return;
+        if (landed()) return;
+        const focusable = this.getFocusable();
+        const target = focusable[0] || this.panel;
+        try {
+          target.focus({ preventScroll: true });
+        } catch {
+          target.focus();
+        }
+        if (landed() || target === this.panel) return;
+        if (step < delays.length) {
+          const delay = delays[step];
+          step += 1;
+          if (delay === 0) {
+            window.requestAnimationFrame(attempt);
+          } else {
+            this.focusTimer = window.setTimeout(attempt, delay);
+          }
+        }
+      };
+      attempt();
+    }
+
+    open(trigger) {
+      // Re-entrant on purpose: an add to cart re-renders the panel while it is
+      // already open, and focus must be (re)placed inside it on every path —
+      // click, keyboard, cart link, automatic open after an add.
+      // An add from the quick view: the dialog closes and takes its button
+      // with it, so focus goes back to the card's quick view button instead.
+      const quickView = trigger && trigger.closest ? trigger.closest('fl-quick-view') : null;
+      if (quickView && quickView.opener) trigger = quickView.opener;
+      if (trigger) this.openerEl = trigger;
+      const wasOpen = this.classList.contains('is-open');
+      if (!wasOpen) this.closeOtherLayers();
+      // Already open with focus on one of its controls (quantity change, note
+      // field): leave the caret where the shopper put it. Focus resting on the
+      // bare panel is NOT "inside" for this purpose — it has to be moved on to
+      // a real control, otherwise the first Tab walks out of the drawer.
+      const active = document.activeElement;
+      const focusHeld =
+        wasOpen && this.panel && active && active !== this.panel && this.panel.contains(active);
+      if (focusHeld) return;
+      if (!wasOpen) {
+        if (!this.openerEl) this.openerEl = document.activeElement;
+        this.classList.add('is-open');
+        document.documentElement.setAttribute('data-fl-cart-lock', '');
+        // Back closes the drawer and leaves the visitor on the page.
+        if (window.flHistory) window.flHistory.open('cart-drawer', () => this.close());
+        const view = this.querySelector('[data-cart-view]');
+        if (view && typeof view.dispatchViewEvent === 'function') view.dispatchViewEvent();
+        // Every path that opens it (cart button, Shopify.actions.openCart, the
+        // theme editor) loads the contents the first time.
+        if (this.isPending()) this.load();
+      }
+      this.focusPanel();
+    }
+
+    // One layer at a time: the menu drawer and the quick view are modal
+    // dialogs, which make the rest of the page — this drawer included — inert,
+    // and the search dialog traps the focus. Left open under the cart, they
+    // kept the keyboard out of it; they close as it opens, and give the focus
+    // back to their own opener, which this drawer then returns to.
+    closeOtherLayers() {
+      document.querySelectorAll('dialog[open]').forEach((dialog) => {
+        if (!this.contains(dialog) && typeof dialog.close === 'function') dialog.close();
+      });
+      const search = document.querySelector('fl-search');
+      if (search && typeof search.close === 'function') search.close();
+    }
+
+    close() {
+      if (!this.classList.contains('is-open')) return;
+      if (this.focusTimer) {
+        window.clearTimeout(this.focusTimer);
+        this.focusTimer = null;
+      }
+      this.classList.remove('is-open');
+      document.documentElement.removeAttribute('data-fl-cart-lock');
+      if (window.flHistory) window.flHistory.close('cart-drawer');
+      if (this.openerEl && document.contains(this.openerEl) && typeof this.openerEl.focus === 'function') {
+        this.openerEl.focus();
+      } else {
+        // The control that opened the drawer is gone: never leave focus on
+        // the page itself, hand it to the header's cart button.
+        const cartButton = document.querySelector('[data-cart-open]');
+        if (cartButton) cartButton.focus();
+      }
+      this.openerEl = null;
+    }
+
+    findLabelTextNode(button) {
+      // First non-blank text node of a button: the visible wording of the
+      // quick-add buttons. Text.textContent reads and writes like an element's.
+      for (const node of button.childNodes) {
+        if (node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== '') return node;
+      }
+      return null;
+    }
+
+    setLoading(button) {
+      if (!button) return function () {};
+      // Only the label's text is swapped. Overwriting the button's innerHTML
+      // detached the [data-add-label] node that <fl-product> holds a reference
+      // to, so the product button stayed stuck on "Adding…" after the first add.
+      // Quick-add buttons have no [data-add-label]: their visible wording is a
+      // bare text node, and the product name comes from the card title
+      // (aria-labelledby names the button with its own text, then the title,
+      // so the name reads "Adding…" while the text does). Swapping only the
+      // text node keeps any other child of the button untouched.
+      const label = button.querySelector('[data-add-label]') || this.findLabelTextNode(button) || button;
+      const addingText = this.dataset.addingText;
+      const addedText = this.dataset.addedText;
+      // A confirmation from a previous add may still be on screen: cancel its
+      // pending revert and reuse the wording it captured, otherwise "Added to
+      // cart" would be recorded as this button's original label.
+      window.clearTimeout(button.flRevertTimer);
+      let original = label.textContent;
+      if (typeof button.flOriginalLabel === 'string') original = button.flOriginalLabel;
+      // <fl-product>'s form-level submit listener runs before this document-
+      // level one and has already relabelled the button "Adding…": recover the
+      // real wording from the host element instead of recording the loading
+      // text, which kept a FAILED add reading "Adding…" until <fl-product>'s
+      // 8 s fallback timer finally reset it.
+      if (original === addingText) {
+        const host = button.closest('[data-text-add]');
+        if (host && host.dataset.textAdd) original = host.dataset.textAdd;
+      }
+      button.flOriginalLabel = original;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      label.textContent = addingText;
+      // The button is freed as soon as the request settles, but the label only
+      // goes back to its original wording after the confirmation has had time
+      // on screen: restoring it in the same tick as the add succeeded painted
+      // over "Added to cart" before it was ever visible.
+      return function (added) {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        if (!added) {
+          if (label.textContent === addingText) label.textContent = original;
+          button.flOriginalLabel = null;
+          return;
+        }
+        // The button keeps offering to add another one: its own wording comes
+        // straight back, and "Added to cart" is announced by the live region
+        // (see announce below) and shown by the drawer that opens. A button
+        // that said "Added to cart" for 2 s read as done, not as "add again".
+        // <fl-product> relabels the same button on fl:cart:change and on
+        // variant changes, so only take back a label that is still ours.
+        if (label.textContent === addingText || label.textContent === addedText) label.textContent = original;
+        button.flOriginalLabel = null;
+      };
+    }
+
+    async addToCart(form, submitter) {
+      if (this.isBusy) return;
+      this.isBusy = true;
+      const button = submitter || form.querySelector('[type="submit"]');
+      const restore = this.setLoading(button);
+      const body = new FormData(form);
+      // Quick-add forms carry the variant id on the submit button itself
+      // (name="id"), and FormData(form) never includes the submitter. Rely on
+      // the resolved fallback so script-triggered submits and browsers without
+      // SubmitEvent.submitter still post the id.
+      if (button && button.name) body.append(button.name, button.value);
+      // Rendered from the cart this add just wrote (see changeLine()), with
+      // its contents (rendered from the cart URL, see load_content).
+      body.append('sections', this.sectionId);
+      body.append('sections_url', this.dataset.cartUrl);
+      let added = false;
+      // shopify:cart:lines-update (add), from the product element that holds
+      // the form; context dialog from the quick view, product elsewhere.
+      const variantId = body.get('id');
+      const linesEvent =
+        window.flEvents && variantId
+          ? window.flEvents.linesUpdate(
+              form.closest('fl-quick-view, fl-product, fl-featured-product, article, form') || form,
+              'add',
+              form.closest('fl-quick-view') ? 'dialog' : 'product',
+              [{ merchandiseId: variantId, quantity: Number(body.get('quantity')) || 1 }]
+            )
+          : null;
+      try {
+        const response = await fetch(this.dataset.addUrl, {
+          method: 'POST',
+          headers: { Accept: 'application/javascript', 'X-Requested-With': 'XMLHttpRequest' },
+          body: body
+        });
+        if (!response.ok) {
+          await this.addRefused(form, button, response, linesEvent);
+          return;
+        }
+        this.clearError();
+        if (linesEvent) linesEvent.resolveWith(null);
+        await this.refresh({ answer: await response.json().catch(() => null) });
+        added = true;
+        this.open(button);
+        // Announced AFTER refresh(): renderContents() replaces the drawer's
+        // contents and can move focus, and an announcement written before that
+        // was swallowed. The wording comes from products.product.added_to_cart
+        // through data-added-text, so it follows the storefront locale.
+        this.announce(this.dataset.addedText, false);
+      } catch (error) {
+        // The request never reached the store (offline, connection lost):
+        // nothing changed in the cart. The message goes where the shopper
+        // acted, under the form's quantity, and is announced; the drawer stays
+        // closed. Without such a place (quick add on a card) the drawer opens
+        // with the message.
+        if (linesEvent) linesEvent.reject(error);
+        if (window.flEvents) window.flEvents.cartError(this, this.dataset.errorText);
+        if (this.markQuantityError(form, this.dataset.errorText)) {
+          this.announcePage(this.dataset.errorText);
+        } else {
+          this.showError(this.dataset.errorText);
+          this.open(button);
+        }
+      } finally {
+        restore(added);
+        this.isBusy = false;
+      }
+    }
+
+    // An add the store refused (stock, purchase limit, gift card recipient):
+    // the reason goes next to the form's fields, or into the drawer.
+    async addRefused(form, button, response, linesEvent) {
+      const data = await this.readRefusal(response);
+      // Field-by-field refusal (gift card recipient: email, name…).
+      const fieldErrors = data && data.errors && typeof data.errors === 'object' ? data.errors : null;
+      const message = this.refusalMessage(response.status, data);
+      // The form's own fields show a field-by-field refusal, next to the
+      // field and with the focus on it: the drawer stays closed.
+      if (fieldErrors && form.querySelector('fl-gift-recipient')) {
+        form.dispatchEvent(new CustomEvent('fl:cart:add-error', { bubbles: true, detail: { errors: fieldErrors } }));
+        if (linesEvent) linesEvent.reject(new Error(message));
+        if (window.flEvents) window.flEvents.cartError(this, message);
+        return;
+      }
+      // Over the stock, Shopify adds what it has before refusing the rest:
+      // re-read the cart so the drawer and the count show what is really
+      // in it. The reason is shown after, as refresh() replaces the region.
+      try {
+        await this.refresh({ failed: true });
+      } catch {
+        // the message below still explains the refusal
+      }
+      this.showError(message);
+      this.markQuantityError(form, message);
+      if (linesEvent) linesEvent.reject(new Error(message));
+      if (window.flEvents) window.flEvents.cartError(this, message);
+      this.open(button);
+    }
+
+    // The body of a refused answer, or null when it is not JSON.
+    async readRefusal(response) {
+      try {
+        return await response.json();
+      } catch {
+        return null;
+      }
+    }
+
+    // A 422 refusal (stock, purchase limit) carries a sentence for the
+    // customer, in the storefront language, and Shopify repeats it in both
+    // `message` and `description`. A developer message comes in another
+    // envelope instead ("Cart Error" plus a technical description such as
+    // "no valid id or line parameter"), in English: the translated fallback
+    // is kept for that one, as for an answer that is not JSON.
+    refusalMessage(status, data) {
+      const fallback = this.dataset.errorText;
+      if (status !== 422 || !data) return fallback;
+      if (data.description && data.message !== 'Cart Error') return data.description;
+      if (typeof data.errors === 'string') return data.errors;
+      return fallback;
+    }
+
+    // line: the line's position (1…n) in the cart, which /cart/change aims at;
+    // key: only for the cart events and the line's error message.
+    async changeLine(line, key, quantity) {
+      if (this.isBusy || !line) return;
+      this.isBusy = true;
+      this.classList.add('is-busy');
+      const linesEvent = window.flEvents
+        ? window.flEvents.linesUpdate(this, Number(quantity) > 0 ? 'update' : 'remove', 'dialog', [{ id: key, quantity: Number(quantity) }])
+        : null;
+      try {
+        // .js: the plain endpoint answers a refusal as { errors }, without the
+        // description that says why (stock); the .js one has it.
+        const response = await fetch(this.dataset.changeUrl + '.js', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          // The drawer's HTML comes back in the same answer, rendered from
+          // the cart this request just wrote: a separate ?sections= read sent
+          // right after could still see the cart as it was (subtotal of the
+          // old quantity next to a /cart.js already updated).
+          body: JSON.stringify({
+            line: Number(line),
+            quantity: quantity,
+            sections: this.sectionId,
+            sections_url: this.dataset.cartUrl
+          })
+        });
+        let message = null;
+        let rendered = null;
+        if (response.ok) {
+          this.clearError();
+          rendered = await response.json().catch(() => null);
+          if (linesEvent) linesEvent.resolveWith(rendered);
+        } else {
+          message = this.refusalMessage(response.status, await this.readRefusal(response));
+        }
+        await this.refresh({ failed: Boolean(message), answer: rendered });
+        // After refresh(): renderContents() replaces the status region, and a
+        // message written before it was lost.
+        if (message) {
+          this.showError(message);
+          this.markLineError(line, message);
+          if (linesEvent) linesEvent.reject(new Error(message));
+          if (window.flEvents) window.flEvents.cartError(this, message);
+        }
+      } catch {
+        this.showError(this.dataset.errorText);
+      } finally {
+        this.classList.remove('is-busy');
+        this.isBusy = false;
+      }
+    }
+
+    // A refused quantity: the message goes under the line's field, which is
+    // marked invalid and keeps the focus (its value is back to the cart's).
+    markLineError(line, message) {
+      const error = this.querySelector('[data-qty-error-for][data-line="' + CSS.escape(String(line)) + '"]');
+      const input = this.querySelector('[data-cart-qty][data-line="' + CSS.escape(String(line)) + '"]');
+      if (error) {
+        error.textContent = message;
+        error.hidden = false;
+      }
+      if (input) {
+        input.setAttribute('aria-invalid', 'true');
+        input.focus();
+      }
+    }
+
+    // A refused add: the message also goes under the form's quantity field.
+    // Writes the message under the form's quantity field; true when shown.
+    markQuantityError(form, message) {
+      if (!form) return false;
+      let input = form.querySelector('[name="quantity"]');
+      // getAttribute: a product form holds an input named "id" (the variant),
+      // which shadows form.id.
+      const formId = form.getAttribute('id');
+      if (!input && formId) input = document.querySelector('[name="quantity"][form="' + CSS.escape(formId) + '"]');
+      const error = input && input.id ? document.getElementById(input.id + '-error') : null;
+      if (!error) return false;
+      error.textContent = message;
+      error.hidden = false;
+      input.setAttribute('aria-invalid', 'true');
+      return true;
+    }
+
+    clearFieldErrors() {
+      document.querySelectorAll('[data-qty-error]:not([hidden]), [data-qty-error-for]:not([hidden])').forEach((error) => {
+        error.hidden = true;
+        error.textContent = '';
+      });
+      document.querySelectorAll('[name="quantity"][aria-invalid="true"], [data-cart-qty][aria-invalid="true"]').forEach((input) => {
+        input.removeAttribute('aria-invalid');
+      });
+    }
+
+    async saveNote(note) {
+      const noteEvent = window.flEvents ? window.flEvents.noteUpdate(this, 'dialog', note) : null;
+      try {
+        const response = await fetch(this.dataset.updateUrl + '.js', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ note: note })
+        });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        if (noteEvent) noteEvent.resolveWith(await response.json().catch(() => null));
+      } catch (error) {
+        if (noteEvent) noteEvent.reject(error);
+        // Said aloud and on screen: the shopper would otherwise believe the
+        // note was kept and leave for checkout without it.
+        this.showError(this.dataset.noteErrorText);
+      }
+    }
+
+    // The gift option, kept as a cart attribute as soon as it changes: the
+    // accelerated checkout buttons leave without submitting the form.
+    async saveGift(input) {
+      // The attribute's name is the one in the field's name, attributes[…]:
+      // a technical key the checkout reads, the same in every language.
+      const match = /^attributes\[(.+)\]$/.exec(input.name || '');
+      if (!match) return;
+      const name = match[1];
+      const attributes = {};
+      attributes[name] = input.checked ? input.value : '';
+      try {
+        const response = await fetch(this.dataset.updateUrl + '.js', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ attributes: attributes })
+        });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+      } catch {
+        // Back to what the cart holds, and said on screen and aloud.
+        input.checked = !input.checked;
+        this.showError(this.dataset.giftErrorText);
+      }
+    }
+
+    async refresh(options) {
+      const failed = Boolean(options && options.failed);
+      // answer: the JSON of /cart/add.js or /cart/change.js, which carries the
+      // drawer already rendered (sections) when the request asked for it.
+      const answer = options && options.answer;
+      const given = answer && answer.sections && answer.sections[this.sectionId] ? answer.sections : null;
+      // From the cart URL: the only page where the drawer renders its contents.
+      const sectionUrl = this.dataset.cartUrl + '?sections=' + this.sectionId;
+      const cartUrl = this.dataset.cartUrl + '.js';
+      const results = await Promise.all([
+        // no-store: after Back, Chrome would otherwise answer both from its
+        // HTTP cache with the cart as it was when the page was left.
+        given ||
+          fetch(sectionUrl, { cache: 'no-store' }).then((response) => {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json();
+          }),
+        typeof (answer && answer.item_count) === 'number'
+          ? answer
+          : fetch(cartUrl, { cache: 'no-store', headers: { Accept: 'application/json' } }).then((response) => {
+              if (!response.ok) throw new Error('HTTP ' + response.status);
+              return response.json();
+            })
+      ]);
+      const sections = results[0];
+      const cart = results[1];
+      if (sections && sections[this.sectionId]) this.renderContents(sections[this.sectionId]);
+      let itemCount = 0;
+      if (cart && typeof cart.item_count === 'number') itemCount = cart.item_count;
+      document.dispatchEvent(
+        new CustomEvent('fl:cart:change', { bubbles: true, detail: { itemCount: itemCount, failed: failed } })
+      );
+    }
+
+    renderContents(html) {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const fresh = doc.querySelector('[data-cart-inner]');
+      const current = this.querySelector('[data-cart-inner]');
+      if (!fresh || !current) return;
+      const active = document.activeElement;
+      const hadFocus = this.contains(active);
+      // Position of the line that held focus, to land on its neighbour when
+      // that line goes away.
+      const lineBefore = hadFocus && active.closest ? active.closest('.fl-cart__item') : null;
+      const lineIndex = lineBefore ? Array.from(current.querySelectorAll('.fl-cart__item')).indexOf(lineBefore) : -1;
+      const focusSelector = hadFocus ? this.focusSelectorFor(active) : null;
+      // Digits typed while the previous quantity was on its way stay in the field.
+      const typed = hadFocus && this.qtyTimer && active.hasAttribute('data-cart-qty') ? active.value : null;
+      // Taking the focused quantity field out makes the browser fire its change
+      // event: not the visitor's, and its line position may now point at the
+      // next line. handleFieldChange ignores it.
+      this.rendering = true;
+      try {
+        current.innerHTML = fresh.innerHTML;
+      } finally {
+        this.rendering = false;
+      }
+      if (!hadFocus || !this.classList.contains('is-open')) return;
+      let target = null;
+      if (focusSelector) target = this.querySelector(focusSelector);
+      if (target) {
+        this.restoreFocus(target, typed);
+        return;
+      }
+      // The line that had focus is gone: focus goes to the line that took its
+      // place (or the last one), and to the empty-cart link once the cart is
+      // empty; otherwise the trap is re-armed on the first focusable control
+      // rather than leaving focus on <body>.
+      if (lineIndex > -1) {
+        const lines = this.querySelectorAll('.fl-cart__item');
+        const next = lines.length ? lines[Math.min(lineIndex, lines.length - 1)] : null;
+        target = next
+          ? next.querySelector('[data-cart-qty], [data-cart-remove], a[href]')
+          : this.querySelector('.fl-cart__empty a, .fl-cart__empty button');
+        if (target) {
+          target.focus();
+          return;
+        }
+      }
+      this.focusPanel();
+    }
+
+    // The same control of the same line (its position), after a re-render.
+    focusSelectorFor(active) {
+      if (!active.hasAttribute('data-line')) return null;
+      const kinds = ['data-cart-minus', 'data-cart-plus', 'data-cart-qty', 'data-cart-remove'];
+      for (const kind of kinds) {
+        if (active.hasAttribute(kind)) return '[' + kind + '][data-line="' + active.getAttribute('data-line') + '"]';
+      }
+      return null;
+    }
+
+    // Focus back on the control the shopper was using. A quantity keeps its
+    // caret after the digits (no selection), with the digits typed meanwhile;
+    // re-writing the value is what moves the caret in a number field.
+    restoreFocus(target, typed) {
+      this.keepCaret = true;
+      target.focus();
+      this.keepCaret = false;
+      if (!target.hasAttribute('data-cart-qty')) return;
+      const value = typed === null ? target.value : typed;
+      target.value = '';
+      target.value = value;
+    }
+
+    // The live region is re-read on every use instead of being trusted from
+    // connectedCallback: it sits outside [data-cart-inner] today, but a stale
+    // reference is exactly how an announcement ends up written to a detached
+    // node and the region stays empty for the screen reader.
+    liveRegion() {
+      if (!this.statusEl || !this.contains(this.statusEl)) {
+        this.statusEl = this.querySelector('[data-cart-status]');
+      }
+      return this.statusEl;
+    }
+
+    // Clear-then-set: assistive technology only announces a CHANGE inside a
+    // live region, so writing the same wording twice in a row (two adds of the
+    // same product) is silent unless the region is emptied first.
+    errorRegion() {
+      if (!this.errorEl || !this.contains(this.errorEl)) {
+        this.errorEl = this.querySelector('[data-cart-error]');
+      }
+      return this.errorEl;
+    }
+
+    announce(message, isError) {
+      // Errors are written to the role="alert" region, read at once; the
+      // polite region only carries confirmations.
+      const region = isError === true ? this.errorRegion() || this.liveRegion() : this.liveRegion();
+      if (!region || !message) return;
+      if (isError !== true) {
+        const errors = this.errorRegion();
+        if (errors) errors.textContent = '';
+      }
+      window.clearTimeout(this.statusTimer);
+      region.textContent = '';
+      region.classList.toggle('fl-cart__status--error', isError === true);
+      // Written from BOTH a frame callback and a timer, whichever lands first:
+      // requestAnimationFrame alone is throttled to a standstill in a hidden or
+      // backgrounded tab, which left the region measurably empty for a full
+      // second after an add — long enough for the shopper to hear nothing.
+      const write = () => {
+        if (region.textContent === message) return;
+        region.textContent = message;
+        // An error stays on screen until the next cart action resolves it; a
+        // confirmation is transient and takes itself back down.
+        if (isError) return;
+        window.clearTimeout(this.statusTimer);
+        this.statusTimer = window.setTimeout(() => {
+          if (region.textContent === message) region.textContent = '';
+        }, 5000);
+      };
+      window.requestAnimationFrame(write);
+      window.setTimeout(write, 50);
+    }
+
+    showError(message) {
+      this.announce(message || this.dataset.errorText, true);
+    }
+
+    // Read at once while the drawer stays closed (its own regions are in the
+    // hidden panel). Emptied first, then written, so the same message twice
+    // in a row is read twice.
+    announcePage(message) {
+      const region = this.querySelector('[data-cart-page-alert]');
+      if (!region || !message) return;
+      region.textContent = '';
+      const write = () => {
+        if (region.textContent !== message) region.textContent = message;
+      };
+      requestAnimationFrame(write);
+      window.setTimeout(write, 100);
+    }
+
+    clearError() {
+      this.clearFieldErrors();
+      const pageAlert = this.querySelector('[data-cart-page-alert]');
+      if (pageAlert) pageAlert.textContent = '';
+      const errors = this.errorRegion();
+      if (errors) errors.textContent = '';
+      const region = this.liveRegion();
+      if (!region) return;
+      if (!region.classList.contains('fl-cart__status--error')) return;
+      window.clearTimeout(this.statusTimer);
+      region.classList.remove('fl-cart__status--error');
+      region.textContent = '';
+    }
+  }
+
+  if (!customElements.get('fl-cart-drawer')) {
+    customElements.define('fl-cart-drawer', FlCartDrawer);
+  }
+{% endjavascript %}
+
+{% schema %}
+{
+  "name": "t:names.static_sections.cart_drawer",
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "show_gift_option",
+      "label": "t:labels.cart.show_gift_option",
+      "info": "t:info.cart.show_gift_option",
+      "default": true
+    }
+  ]
+}
+{% endschema %}

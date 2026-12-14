@@ -1,0 +1,258 @@
+{% comment %}
+  FLYER — Collections list (templates/list-collections.json).
+  Card shape/colour comes from the "Collection cards" theme settings
+  (--coll-card-* tokens + collection_card_color_scheme).
+{% endcomment %}
+
+{%- liquid
+  assign card_classes = 'fl-collections__link'
+  if settings.collection_card_style == 'card'
+    assign card_classes = card_classes | append: ' fl-collections__link--card color-'
+    assign card_classes = card_classes | append: settings.collection_card_color_scheme
+  endif
+  # Wider than the page width, the slot stops growing: cap the size so a
+  # wide screen does not fetch images for a width it never gets.
+  # The page content stops at the page width minus its two margins
+  # (critical.css, --content-width): the cap follows that, not the raw page
+  # width, or a wide screen fetches the margins it never shows.
+  assign page_margins = settings.min_page_margin | times: 2
+  assign content_px = settings.max_page_width | minus: page_margins
+  # A card is the content width less the grid gaps, divided by the column
+  # count — 20px between columns from 750px up, 12px on a phone (CSS below).
+  # A plain fraction of the viewport announced a card wider than it is.
+  assign coll_cols = section.settings.columns_desktop | plus: 0
+  assign coll_cols_mobile = section.settings.columns_mobile | plus: 0
+  assign coll_gaps = coll_cols | minus: 1 | times: 20
+  assign coll_inset = coll_gaps | plus: page_margins
+  assign coll_inset_mobile = coll_cols_mobile | minus: 1 | times: 12 | plus: page_margins
+  assign coll_sizes_cap = content_px | minus: coll_gaps | divided_by: coll_cols
+  assign coll_sizes = '(min-width: ' | append: settings.max_page_width | append: 'px) ' | append: coll_sizes_cap | append: 'px, (max-width: 749px) calc((100vw - ' | append: coll_inset_mobile | append: 'px) / ' | append: coll_cols_mobile | append: '), calc((100vw - ' | append: coll_inset | append: 'px) / ' | append: coll_cols | append: ')'
+-%}
+
+<div
+  class="fl-collections"
+  style="--grid-cols: {{ section.settings.columns_desktop }}; --grid-cols-mobile: {{ section.settings.columns_mobile }};"
+>
+  <h1 class="fl-collections__title">{{ 'collections.general.collections_title' | t }}</h1>
+
+  {%- paginate collections by 24 -%}
+    {%- if collections.size == 0 -%}
+      <div class="fl-collections__empty">
+        <p class="fl-collections__empty-text">{{ 'collections.general.no_collections' | t }}</p>
+        <a class="fl-btn" href="{{ routes.all_products_collection_url }}">
+          {{ 'cart.general.continue_shopping' | t }}
+        </a>
+      </div>
+    {%- else -%}
+    <ul class="fl-collections__grid" role="list">
+      {%- for collection in collections -%}
+        {%- liquid
+          # The first row opens the page: eager, the very first image at high
+          # priority (the largest paint); the rest of the list stays lazy.
+          assign img_loading = 'lazy'
+          assign img_priority = 'auto'
+          if forloop.index <= 3
+            assign img_loading = 'eager'
+          endif
+          if forloop.first
+            assign img_priority = 'high'
+          endif
+        -%}
+        <li class="fl-collections__item">
+          <a class="{{ card_classes }}" href="{{ collection.url }}">
+            <span class="fl-collections__media">
+              {%- if collection.featured_image -%}
+                {{
+                  collection.featured_image
+                  | image_url: width: 900
+                  | image_tag: widths: '300, 450, 600, 900', sizes: coll_sizes, alt: collection.featured_image.alt, loading: img_loading, fetchpriority: img_priority
+                }}
+              {%- elsif collection.products.first.featured_image -%}
+                {{
+                  collection.products.first.featured_image
+                  | image_url: width: 900
+                  | image_tag: widths: '300, 450, 600, 900', sizes: coll_sizes, alt: collection.products.first.featured_image.alt, loading: img_loading, fetchpriority: img_priority
+                }}
+              {%- else -%}
+                {{ 'collection-1' | placeholder_svg_tag: 'fl-collections__placeholder' | replace: '<svg ', '<svg aria-hidden="true" focusable="false" ' }}
+              {%- endif -%}
+            </span>
+
+            <span class="fl-collections__info">
+              <span class="fl-collections__name">{{ collection.title | escape }}</span>
+              {%- if section.settings.show_count -%}
+                <span class="fl-collections__count">
+                  {{- 'collections.general.product_count' | t: count: collection.products_count -}}
+                </span>
+              {%- endif -%}
+            </span>
+          </a>
+        </li>
+      {%- endfor -%}
+    </ul>
+    {%- endif -%}
+
+    {%- if paginate.pages > 1 -%}
+      <nav class="fl-collections__pagination" aria-label="{{ 'general.pagination.nav_label' | t }}">
+        {%- if paginate.previous -%}
+          <a href="{{ paginate.previous.url }}">{{ 'general.pagination.previous_page' | t }}</a>
+        {%- endif -%}
+        {%- if paginate.next -%}
+          <a href="{{ paginate.next.url }}">{{ 'general.pagination.next_page' | t }}</a>
+        {%- endif -%}
+      </nav>
+    {%- endif -%}
+  {%- endpaginate -%}
+</div>
+
+{% stylesheet %}
+  .fl-collections {
+    padding-block: 48px 80px;
+  }
+
+  .fl-collections__title {
+    margin-bottom: 32px;
+  }
+
+  .fl-collections__grid {
+    display: grid;
+    grid-template-columns: repeat(var(--grid-cols, 3), minmax(0, 1fr));
+    gap: 32px 20px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  @media screen and (max-width: 749px) {
+    .fl-collections__grid {
+      grid-template-columns: repeat(var(--grid-cols-mobile, 2), minmax(0, 1fr));
+      gap: 24px 12px;
+    }
+  }
+
+  .fl-collections__item {
+    min-width: 0;
+  }
+
+  /* Shape/shadow/alignment come from the Collection cards theme settings. */
+  .fl-collections__link {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    text-decoration: none;
+    text-align: var(--coll-card-text-align, left);
+    border: var(--coll-card-border-width, 0) solid
+      rgba(var(--color-ink-rgb), var(--coll-card-border-opacity, 0.1));
+    border-radius: var(--coll-card-radius, 8px);
+    box-shadow: var(--coll-card-shadow);
+  }
+
+  /* "Card" style wraps the whole tile in the collection card colour scheme. */
+  .fl-collections__link--card {
+    padding: var(--coll-card-image-padding, 0);
+    background: var(--color-bg);
+  }
+
+  .fl-collections__media {
+    display: block;
+    overflow: hidden;
+    border-radius: var(--coll-card-radius, 8px);
+    background: var(--color-surface);
+  }
+
+  .fl-collections__media img,
+  .fl-collections__placeholder {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    transition: transform 0.4s ease;
+  }
+
+  @media (hover: hover) {
+    .fl-collections__link:hover .fl-collections__media :where(img) {
+      transform: scale(1.03);
+    }
+  }
+
+  .fl-collections__info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .fl-collections__name {
+    font-weight: 500;
+  }
+
+  .fl-collections__count {
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+  }
+
+  .fl-collections__pagination {
+    display: flex;
+    gap: 20px;
+    margin-top: 40px;
+  }
+
+  .fl-collections__empty {
+    padding-block: 72px;
+    text-align: center;
+  }
+
+  .fl-collections__empty-text {
+    margin-block-end: 20px;
+    color: var(--color-muted);
+  }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "t:names.collections_list",
+  "tag": "section",
+  "settings": [
+    {
+      "type": "select",
+      "id": "columns_desktop",
+      "label": "t:labels.columns_on_desktop",
+      "options": [
+        {
+          "value": "2",
+          "label": "t:labels.2"
+        },
+        {
+          "value": "3",
+          "label": "t:labels.3"
+        },
+        {
+          "value": "4",
+          "label": "t:labels.4"
+        }
+      ],
+      "default": "3"
+    },
+    {
+      "type": "select",
+      "id": "columns_mobile",
+      "label": "t:labels.columns_on_mobile",
+      "options": [
+        {
+          "value": "1",
+          "label": "t:labels.1"
+        },
+        {
+          "value": "2",
+          "label": "t:labels.2"
+        }
+      ],
+      "default": "2"
+    },
+    {
+      "type": "checkbox",
+      "id": "show_count",
+      "label": "t:labels.show_product_count",
+      "default": false
+    }
+  ]
+}
+{% endschema %}

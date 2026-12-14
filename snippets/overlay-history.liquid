@@ -1,0 +1,91 @@
+{% doc %}
+  Back button for the layers that open over the page: the cart drawer and the
+  quick view. Opening one adds a history entry, so the browser's Back button
+  (or the phone's back gesture) closes it instead of leaving the page.
+  Closing it another way (close button, Escape, backdrop) takes that entry
+  back off. When one layer gives way to the other (an add from the quick view
+  opens the cart), the same entry is handed over, never stacked.
+
+  window.flHistory.open(name, onBack) — call when the layer opens; onBack
+  closes it without touching the history.
+  window.flHistory.close(name) — call when the layer closes by itself.
+
+  @example
+  {% render 'overlay-history' %}
+{% enddoc %}
+
+<script>
+  (function () {
+    if (window.flHistory) return;
+    let owner = null;
+    const handlers = {};
+    let pendingBack = null;
+    let skipPop = false;
+
+    let keepFocus = null;
+
+    // Going back to an address with a fragment (#MainContent, after the skip
+    // link) moves the focus to the fragment's target. The element that held
+    // the focus once the layer closed (its opener) gets it back, unless the
+    // visitor has moved on to something else.
+    function guardFocus(el) {
+      if (!el || el === document.body) return;
+      const restore = function () {
+        if (!document.contains(el)) return;
+        const active = document.activeElement;
+        if (active === el) return;
+        const hashTarget = location.hash && active && active.id && location.hash === '#' + active.id;
+        if (active && active !== document.body && active !== document.documentElement && !hashTarget) return;
+        el.focus({ preventScroll: true });
+      };
+      restore();
+      setTimeout(restore, 0);
+      requestAnimationFrame(restore);
+      setTimeout(restore, 120);
+    }
+
+    window.addEventListener('popstate', function () {
+      if (skipPop) {
+        skipPop = false;
+        const kept = keepFocus;
+        keepFocus = null;
+        guardFocus(kept);
+        return;
+      }
+      if (!owner) return;
+      const name = owner;
+      owner = null;
+      if (handlers[name]) handlers[name]();
+      guardFocus(document.activeElement);
+    });
+
+    window.flHistory = {
+      open: function (name, onBack) {
+        handlers[name] = onBack;
+        if (pendingBack || owner) {
+          if (pendingBack) {
+            clearTimeout(pendingBack);
+            pendingBack = null;
+          }
+          owner = name;
+          history.replaceState({ flOverlay: name }, '');
+          return;
+        }
+        owner = name;
+        history.pushState({ flOverlay: name }, '');
+      },
+      close: function (name) {
+        if (owner !== name) return;
+        owner = null;
+        // Deferred a moment: a layer that opens right after (the cart after a
+        // quick add) takes the entry over instead.
+        pendingBack = setTimeout(function () {
+          pendingBack = null;
+          skipPop = true;
+          keepFocus = document.activeElement;
+          history.back();
+        }, 60);
+      }
+    };
+  })();
+</script>

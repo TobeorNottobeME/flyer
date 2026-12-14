@@ -1,0 +1,328 @@
+{% comment %}
+  Wishlist page (templates/page.wishlist.json).
+  The list lives in localStorage (key fl:wishlist, JSON array of handles):
+  the grid is filled client-side, one card per handle, through the Section
+  Rendering API (/products/<handle>?section_id=wishlist-item).
+{% endcomment %}
+
+{%- liquid
+  # The cards are fetched one by one through the Section Rendering API, so
+  # wishlist-item cannot know how many columns this grid has: product-card
+  # would fall back to its own four-column default, and a merchant who picks
+  # two or three columns would get a size announcement smaller than the card.
+  # This section knows the count, so it computes the sizes and hands them to
+  # each card as it arrives (JS below). The grid keeps the theme defaults
+  # outside the merchant's setting: three columns from 750px to 989px, two
+  # on a phone 12px apart (critical.css, .fl-product-grid).
+  assign wish_cols = section.settings.cols_desktop | plus: 0
+  assign page_margins = settings.min_page_margin | times: 2
+  assign content_px = settings.max_page_width | minus: page_margins
+  assign wish_gaps = wish_cols | minus: 1 | times: settings.spacing_grid_horizontal
+  assign wish_cap = content_px | minus: wish_gaps | divided_by: wish_cols
+  assign wish_inset = wish_gaps | plus: page_margins
+  assign wish_inset_tablet = settings.spacing_grid_horizontal | times: 2 | plus: page_margins
+  assign wish_inset_mobile = page_margins | plus: 12
+  assign wish_sizes = '(min-width: ' | append: settings.max_page_width | append: 'px) ' | append: wish_cap | append: 'px, (max-width: 749px) calc((100vw - ' | append: wish_inset_mobile | append: 'px) / 2), (max-width: 989px) calc((100vw - ' | append: wish_inset_tablet | append: 'px) / 3), calc((100vw - ' | append: wish_inset | append: 'px) / ' | append: wish_cols | append: ')'
+-%}
+
+<fl-wishlist
+  class="fl-wishlist full-width color-{{ section.settings.color_scheme }}"
+  {% render 'reveal' %}
+  style="padding-block: {{ section.settings.padding_top }}px {{ section.settings.padding_bottom }}px"
+>
+  <div class="fl-wishlist__inner">
+    <div class="fl-wishlist__head">
+      <div class="fl-section-head">
+        <h1>{{ 'wishlist.page.wishlist_title' | t }}</h1>
+      </div>
+      <button type="button" class="fl-btn fl-btn--secondary fl-wishlist__clear" data-wishlist-clear hidden>
+        {{ 'wishlist.page.clear_button' | t }}
+      </button>
+    </div>
+
+    <div class="fl-wishlist__empty" data-wishlist-empty tabindex="-1" hidden>
+      <p>{{ 'wishlist.page.empty_wishlist' | t }}</p>
+      <a class="fl-wishlist__continue" href="{{ routes.all_products_collection_url }}">
+        {{- '404.page.back_to_shopping' | t -}}
+      </a>
+    </div>
+
+    <div
+      class="fl-product-grid fl-wishlist__grid"
+      data-wishlist-grid
+      data-card-sizes="{{ wish_sizes | escape }}"
+      style="--grid-cols: {{ section.settings.cols_desktop }}"
+    ></div>
+    <p
+      class="visually-hidden"
+      role="status"
+      data-wishlist-status
+      data-removed-text="{{ 'wishlist.page.removed_named' | t: title: '%TITLE%' }}"
+    ></p>
+
+    <noscript>
+      <p class="fl-wishlist__noscript">{{ 'wishlist.page.needs_js' | t }}</p>
+    </noscript>
+  </div>
+</fl-wishlist>
+
+{% stylesheet %}
+  /* The cards (or the empty state) arrive after the page has painted: the
+     section fills the first screen from the start, so the footer is not
+     pushed down under the visitor's eyes when they land (layout shift,
+     measured at 0.11 on a phone). */
+  .fl-wishlist {
+    min-height: 100vh;
+    min-height: 100svh;
+  }
+
+  .fl-wishlist__inner {
+    width: var(--content-width);
+    margin-inline: auto;
+  }
+
+  .fl-wishlist__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .fl-wishlist__empty {
+    padding-block: 32px;
+    border-top: 1px solid var(--color-line);
+    color: var(--color-muted);
+  }
+
+  .fl-wishlist__continue {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-top: 8px;
+    color: var(--color-ink);
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-wishlist__continue {
+      min-height: 48px;
+    }
+  }
+
+  .fl-wishlist__noscript {
+    color: var(--color-muted);
+  }
+{% endstylesheet %}
+
+{% javascript %}
+  class FlWishlistPage extends HTMLElement {
+    connectedCallback() {
+      // Listeners set here are removed together on disconnect, so a
+      // re-inserted element never stacks a second copy of them.
+      if (this.flListeners) this.flListeners.abort();
+      this.flListeners = new AbortController();
+      this.flSignal = this.flListeners.signal;
+      this.grid = this.querySelector('[data-wishlist-grid]');
+      this.empty = this.querySelector('[data-wishlist-empty]');
+      this.clearBtn = this.querySelector('[data-wishlist-clear]');
+      this.status = this.querySelector('[data-wishlist-status]');
+      this.root = (window.Shopify && window.Shopify.routes && window.Shopify.routes.root) || '/';
+
+      this._onChange = () => this.prune();
+      document.addEventListener('fl:wishlist:change', this._onChange, { signal: this.flSignal });
+      if (this.clearBtn) {
+        this._onClear = () => this.clear();
+        this.clearBtn.addEventListener('click', this._onClear, { signal: this.flSignal });
+      }
+      this.load();
+    }
+
+    disconnectedCallback() {
+
+      if (this.flListeners) this.flListeners.abort();
+      document.removeEventListener('fl:wishlist:change', this._onChange);
+      if (this.clearBtn) this.clearBtn.removeEventListener('click', this._onClear);
+    }
+
+    read() {
+      if (window.flWishlist) return window.flWishlist.read();
+      try {
+        const list = JSON.parse(localStorage.getItem('fl:wishlist') || '[]');
+        return Array.isArray(list) ? list : [];
+      } catch {
+        return [];
+      }
+    }
+
+    clear() {
+      if (window.flWishlist) {
+        window.flWishlist.write([]);
+      } else {
+        try {
+          localStorage.removeItem('fl:wishlist');
+        } catch {
+          /* storage unavailable */
+        }
+      }
+      this.grid.innerHTML = '';
+      this.refreshState();
+      // The Clear button hides itself: focus the empty state instead.
+      this.empty.focus();
+    }
+
+    refreshState() {
+      const count = this.grid.children.length;
+      this.empty.hidden = count > 0;
+      if (this.clearBtn) this.clearBtn.hidden = count === 0;
+    }
+
+    async load() {
+      const handles = this.read();
+      this.grid.setAttribute('aria-busy', 'true');
+      const results = await Promise.all(handles.map((handle) => this.fetchCard(handle)));
+      // A product deleted or unpublished since it was saved (404) has no card
+      // the shopper could untick: drop it from the list, or the list would
+      // count a favourite nobody can see or remove.
+      const gone = handles.filter((handle, i) => results[i] === false);
+      if (gone.length && window.flWishlist) {
+        window.flWishlist.write(this.read().filter((handle) => !gone.includes(handle)));
+      }
+      results.forEach((card, i) => {
+        if (!card) return;
+        const item = document.createElement('div');
+        item.className = 'fl-wishlist__item';
+        item.setAttribute('data-handle', handles[i]);
+        item.appendChild(card);
+        this.grid.appendChild(item);
+      });
+      this.grid.removeAttribute('aria-busy');
+      this.refreshState();
+      // Buttons injected after wishlist.js ran: sync their pressed state.
+      if (window.flWishlist) window.flWishlist.sync();
+    }
+
+    // The card, false when the product no longer exists (404), null when it
+    // could not be read. A refused or failed read (429 when several cards are
+    // asked at once, a dropped connection) is tried again before giving up:
+    // otherwise a saved favourite went missing from the page while still
+    // stored, with no heart left to remove it.
+    async fetchCard(handle) {
+      const url = this.root + 'products/' + encodeURIComponent(handle) + '?section_id=wishlist-item';
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt) await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+        try {
+          const res = await fetch(url);
+          if (res.status === 404) return false;
+          if (!res.ok) continue;
+          const html = await res.text();
+          const doc = new DOMParser().parseFromString(html, 'text/html');
+          const card = doc.querySelector('.fl-card');
+          if (card) {
+            // Still detached from the page, so nothing has been fetched yet:
+            // the sizes of THIS grid replace product-card's default before
+            // the browser picks a file.
+            const sizes = this.grid ? this.grid.dataset.cardSizes : '';
+            if (sizes) card.querySelectorAll('img[sizes]').forEach((img) => { img.sizes = sizes; });
+            return card;
+          }
+        } catch {
+          // network error: try again
+        }
+      }
+      return null;
+    }
+
+    // A heart unticked on this page (or in the header count) removes its card.
+    // Focus moves on to the next card's heart, or to the empty state, and the
+    // removal is announced by name.
+    prune() {
+      const handles = this.read();
+      // The cards' wrappers only: the heart and the quick view button inside
+      // a card carry data-handle too.
+      const items = Array.from(this.grid.querySelectorAll(':scope > .fl-wishlist__item'));
+      const gone = items.filter((item) => !handles.includes(item.getAttribute('data-handle')));
+      const kept = items.filter((item) => !gone.includes(item));
+      const focused = gone.find((item) => item.contains(document.activeElement));
+      let next = null;
+      if (focused) {
+        const index = items.indexOf(focused);
+        next = kept.find((item) => items.indexOf(item) > index) || kept[kept.length - 1] || null;
+      }
+      const titles = gone.map((item) => {
+        const title = item.querySelector('.fl-card__title');
+        return title ? title.textContent.trim() : '';
+      });
+      gone.forEach((item) => item.remove());
+      this.refreshState();
+      if (focused) {
+        const heart = next ? next.querySelector('[data-wishlist-toggle]') : null;
+        if (heart) heart.focus();
+        else this.empty.focus();
+      }
+      if (this.status && gone.length === 1 && titles[0]) {
+        this.status.textContent = this.status.getAttribute('data-removed-text').replace('%TITLE%', titles[0]);
+      }
+    }
+  }
+
+  if (!customElements.get('fl-wishlist')) customElements.define('fl-wishlist', FlWishlistPage);
+{% endjavascript %}
+
+{% schema %}
+{
+  "name": "t:names.wishlist",
+  "tag": "section",
+  "enabled_on": {
+    "templates": [
+      "page"
+    ]
+  },
+  "settings": [
+    {
+      "type": "color_scheme",
+      "id": "color_scheme",
+      "label": "t:labels.color_scheme",
+      "default": "scheme-1"
+    },
+    {
+      "type": "range",
+      "id": "cols_desktop",
+      "min": 2,
+      "max": 4,
+      "step": 1,
+      "label": "t:labels.columns_on_desktop",
+      "default": 4
+    },
+    {
+      "type": "header",
+      "content": "t:content.spacing"
+    },
+    {
+      "type": "range",
+      "id": "padding_top",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "t:units.px",
+      "label": "t:labels.top_padding",
+      "default": 48
+    },
+    {
+      "type": "range",
+      "id": "padding_bottom",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "t:units.px",
+      "label": "t:labels.bottom_padding",
+      "default": 48
+    }
+  ],
+  "presets": [
+    {
+      "name": "t:names.wishlist"
+    }
+  ]
+}
+{% endschema %}

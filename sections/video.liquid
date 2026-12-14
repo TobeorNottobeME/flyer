@@ -1,0 +1,506 @@
+{% comment %}
+  Video.
+  Deferred playback: only the cover image and a play button are rendered, the
+  player markup waits inside a <template> and is injected on click by <fl-video>.
+  A <noscript> copy keeps the video playable when JS is unavailable — the cover
+  button stays hidden (and out of the tab order) until <fl-video> has wired it
+  up, so it is never an inert control sitting on top of the noscript player.
+{% endcomment %}
+
+{%- liquid
+  assign video = section.settings.video
+  assign video_url = section.settings.video_url
+  assign description = section.settings.description
+
+  assign has_video = false
+  if video != null
+    assign has_video = true
+  endif
+  if video_url != null
+    assign has_video = true
+  endif
+
+  assign poster = section.settings.cover_image
+  if poster == blank
+    assign poster = video.preview_image
+  endif
+
+  assign ratio = 1.7778
+  if poster != blank
+    assign ratio = poster.aspect_ratio | round: 4
+  elsif video != null
+    assign ratio = video.aspect_ratio | round: 4
+  endif
+
+  if section.settings.full_width
+    assign poster_sizes = '100vw'
+  else
+    # The page content stops at the page width minus its two margins
+    # (critical.css, --content-width): the cap follows that, not the raw page
+    # width, or a wide screen fetches the margins it never shows.
+    assign page_margins = settings.min_page_margin | times: 2
+    assign content_px = settings.max_page_width | minus: page_margins
+    assign inner_px = content_px
+    assign poster_sizes = '(min-width: ' | append: settings.max_page_width | append: 'px) ' | append: inner_px | append: 'px, 100vw'
+  endif
+
+  assign frame_title = description | escape
+  if frame_title == blank
+    assign frame_title = section.settings.heading | escape
+  endif
+  if frame_title == blank
+    assign frame_title = 'accessibility.video.play_video' | t
+  endif
+-%}
+
+<div
+  class="fl-video full-width color-{{ section.settings.color_scheme }}"
+  {% render 'reveal' %}
+  style="padding-block: {{ section.settings.padding_top }}px {{ section.settings.padding_bottom }}px;"
+>
+  {%- if section.settings.heading != blank -%}
+    <div class="fl-video__head">
+      <h2 class="fl-video__heading">{{ section.settings.heading | escape }}</h2>
+    </div>
+  {%- endif -%}
+
+  {%- liquid
+    # First section of the page: the poster is the largest paint, fetched first.
+    assign poster_load = 'lazy'
+    assign poster_priority = 'auto'
+    if section.index == 1
+      assign poster_load = 'eager'
+      assign poster_priority = 'high'
+    endif
+  -%}
+  <fl-video
+    class="fl-video__frame{% unless section.settings.full_width %} fl-video__frame--boxed fl-media{% endunless %}"
+    style="padding: {{ section.settings.image_padding }}px;"
+  >
+    <div class="fl-video__stage" data-stage style="--fl-video-ratio: {{ ratio }};">
+      {%- if has_video -%}
+        {%- comment -%}
+          The button says what it does; the merchant's description of the
+          video, when there is one, is read after it (aria-describedby).
+        {%- endcomment -%}
+        <button
+          type="button"
+          class="fl-video__poster"
+          data-play
+          aria-label="{{ 'accessibility.video.play_video' | t }}"
+          {% if description != blank %}
+            aria-describedby="FlVideoDescription-{{ section.id }}"
+          {% endif %}
+        >
+          {%- if poster != blank -%}
+            {{
+              poster
+              | image_url: width: 3840
+              | image_tag:
+                widths: '750, 1100, 1500, 1920, 2560, 3840',
+                sizes: poster_sizes,
+                class: 'fl-video__img',
+                alt: '',
+                loading: poster_load,
+                fetchpriority: poster_priority
+            }}
+          {%- else -%}
+            {{ 'lifestyle-2' | placeholder_svg_tag: 'fl-video__ph' | replace: '<svg ', '<svg aria-hidden="true" focusable="false" ' }}
+          {%- endif -%}
+          <span class="fl-video__play" aria-hidden="true">
+            <svg class="fl-video__icon" viewBox="0 0 24 24" focusable="false">
+              <path d="M8 5.5 19 12 8 18.5z" fill="currentColor"/>
+            </svg>
+          </span>
+        </button>
+        {%- if description != blank -%}
+          <p class="visually-hidden" id="FlVideoDescription-{{ section.id }}">{{ description | escape }}</p>
+        {%- endif -%}
+
+        <template>
+          {%- if video != null -%}
+            {{
+              video
+              | video_tag: image_size: '1100x', autoplay: true, loop: false, controls: true, muted: false
+            }}
+          {%- elsif video_url.type == 'youtube' -%}
+            <iframe
+              src="https://www.youtube-nocookie.com/embed/{{ video_url.id }}?autoplay=1&amp;playsinline=1"
+              title="{{ frame_title }}"
+              allow="autoplay; encrypted-media; picture-in-picture"
+              allowfullscreen
+            ></iframe>
+          {%- else -%}
+            <iframe
+              src="https://player.vimeo.com/video/{{ video_url.id }}?autoplay=1&amp;dnt=1"
+              title="{{ frame_title }}"
+              allow="autoplay; encrypted-media; picture-in-picture"
+              allowfullscreen
+            ></iframe>
+          {%- endif -%}
+        </template>
+
+        <noscript>
+          {%- if video != null -%}
+            {{ video | video_tag: image_size: '1100x', controls: true }}
+          {%- elsif video_url.type == 'youtube' -%}
+            <a class="fl-video__external" href="https://www.youtube.com/watch?v={{ video_url.id }}">
+              {{- 'general.video.watch_on' | t: provider: 'YouTube' -}}
+            </a>
+          {%- else -%}
+            <a class="fl-video__external" href="https://vimeo.com/{{ video_url.id }}">
+              {{- 'general.video.watch_on' | t: provider: 'Vimeo' -}}
+            </a>
+          {%- endif -%}
+        </noscript>
+      {%- else -%}
+        {%- if poster != blank -%}
+          {{
+            poster
+            | image_url: width: 3840
+            | image_tag:
+              widths: '750, 1100, 1500, 1920, 2560, 3840',
+              sizes: poster_sizes,
+              class: 'fl-video__img',
+              loading: poster_load,
+              fetchpriority: poster_priority
+          }}
+        {%- else -%}
+          {{ 'lifestyle-2' | placeholder_svg_tag: 'fl-video__ph' | replace: '<svg ', '<svg aria-hidden="true" focusable="false" ' }}
+        {%- endif -%}
+      {%- endif -%}
+    </div>
+  </fl-video>
+  {%- if has_video and video == null -%}
+    <div class="fl-video__below">
+      {% render 'video-notice', host: video_url.type %}
+    </div>
+  {%- endif -%}
+  {%- if section.settings.transcript != blank -%}
+    <details class="fl-video__transcript">
+      <summary>{{ 'general.video.transcript' | t }}</summary>
+      <div class="fl-rte">{{ section.settings.transcript }}</div>
+    </details>
+  {%- endif -%}
+</div>
+
+{% stylesheet %}
+  .fl-video {
+    display: block;
+  }
+
+  .fl-video__head {
+    width: min(calc(var(--page-width) - var(--page-margin) * 2), calc(100% - var(--page-margin) * 2));
+    margin-inline: auto;
+    margin-bottom: 28px;
+  }
+
+  .fl-video__frame {
+    display: block;
+    overflow: hidden;
+    min-width: 0;
+    background-color: var(--color-surface);
+  }
+
+  .fl-video__frame--boxed {
+    width: min(calc(var(--page-width) - var(--page-margin) * 2), calc(100% - var(--page-margin) * 2));
+    margin-inline: auto;
+  }
+
+  .fl-video__stage {
+    position: relative;
+    overflow: hidden;
+    min-width: 0;
+    aspect-ratio: var(--fl-video-ratio, 16 / 9);
+    border-radius: inherit;
+    background-color: var(--color-surface);
+  }
+
+  /* Hidden without JS: the <noscript> player is shown instead and this button
+     would be a focusable, clickable no-op covering it. With JS (`js` class on
+     <html>, set in the head) the poster shows from the first paint: it is
+     often the largest image of the section. */
+  .fl-video__poster {
+    position: absolute;
+    inset: 0;
+    display: none;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    background-color: var(--color-surface);
+    border: 0;
+    cursor: pointer;
+  }
+
+  .js .fl-video__poster {
+    display: block;
+  }
+
+  /* The button fills .fl-video__stage, whose overflow: hidden clipped the
+     global ring drawn 2px outside it. Drawn inside instead, over a band in
+     the background colour: the inset shadow is painted under the button's
+     children, so the image is clipped back to let that band show, and the
+     ring reads on a dark or a light poster. */
+  .fl-video__poster:focus-visible {
+    outline-offset: -4px;
+    box-shadow: inset 0 0 0 6px var(--color-bg);
+  }
+
+  .fl-video__poster:focus-visible > :is(.fl-video__img, .fl-video__ph) {
+    clip-path: inset(6px);
+  }
+
+  .fl-video__img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .fl-video__ph {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    fill: var(--color-muted);
+    opacity: 0.35;
+  }
+
+  .fl-video__play {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 64px;
+    height: 64px;
+    color: var(--color-ink);
+    background-color: rgba(var(--color-bg-rgb), 0.9);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    transition:
+      transform 0.2s ease,
+      background-color 0.2s ease;
+  }
+
+  @media (hover: hover) {
+    .fl-video__poster:hover .fl-video__play {
+      background-color: var(--color-bg);
+      transform: translate(-50%, -50%) scale(1.06);
+    }
+  }
+
+  .fl-video__icon {
+    width: 24px;
+    height: 24px;
+    margin-left: 4px;
+  }
+
+  .fl-video__stage iframe,
+  .fl-video__stage video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+
+  /* The player fills the stage, which clips: load() gives it the focus, so
+     the ring is drawn inside it. */
+  .fl-video__stage :is(iframe, video):focus-visible {
+    outline-offset: -4px;
+  }
+
+  .fl-video__below,
+  .fl-video__transcript {
+    width: var(--content-width);
+    margin-inline: auto;
+  }
+
+  .fl-video__transcript {
+    margin-block-start: 16px;
+  }
+
+  .fl-video__transcript > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-video__transcript > summary {
+      min-height: 48px;
+    }
+  }
+
+  .fl-video__transcript > summary::-webkit-details-marker {
+    display: none;
+  }
+{% endstylesheet %}
+
+{% javascript %}
+  if (!customElements.get('fl-video')) {
+    customElements.define(
+      'fl-video',
+      class extends HTMLElement {
+        connectedCallback() {
+          // Listeners set here are removed together on disconnect, so a
+          // re-inserted element never stacks a second copy of them.
+          if (this.flListeners) this.flListeners.abort();
+          this.flListeners = new AbortController();
+          this.flSignal = this.flListeners.signal;
+          this.button = this.querySelector('[data-play]');
+          this.stage = this.querySelector('[data-stage]');
+          this.template = this.querySelector('template');
+          if (!this.button || !this.stage || !this.template) return;
+
+          this.onClick = () => this.load();
+          this.button.addEventListener('click', this.onClick, { signal: this.flSignal });
+          this.classList.add('is-enhanced');
+        }
+
+        disconnectedCallback() {
+
+          if (this.flListeners) this.flListeners.abort();
+          if (this.button && this.onClick) this.button.removeEventListener('click', this.onClick);
+        }
+
+        load() {
+          if (this.loaded) return;
+          this.loaded = true;
+
+          this.stage.appendChild(this.template.content.cloneNode(true));
+          const player = this.stage.querySelector('iframe, video');
+          if (player) {
+            player.setAttribute('tabindex', '0');
+            player.focus();
+            if (typeof player.play === 'function') {
+              const started = player.play();
+              if (started && typeof started.catch === 'function') started.catch(() => {});
+            }
+          }
+          this.button.remove();
+          this.classList.add('is-playing');
+        }
+      }
+    );
+  }
+{% endjavascript %}
+
+{% schema %}
+{
+  "name": "t:names.video",
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "t:labels.heading"
+    },
+    {
+      "type": "header",
+      "content": "t:content.shopify_hosted_video"
+    },
+    {
+      "type": "video",
+      "id": "video",
+      "label": "t:labels.file"
+    },
+    {
+      "type": "header",
+      "content": "t:content.or_embed_from_a_url"
+    },
+    {
+      "type": "paragraph",
+      "content": "t:content.used_only_when_no_shopify_hosted_video"
+    },
+    {
+      "type": "video_url",
+      "id": "video_url",
+      "accept": [
+        "youtube",
+        "vimeo"
+      ],
+      "label": "t:labels.link",
+      "info": "t:info.accepts_a_youtube_or_vimeo_link",
+      "default": "https://www.youtube.com/watch?v=_9VUPq3SxOc"
+    },
+    {
+      "type": "header",
+      "content": "t:content.cover"
+    },
+    {
+      "type": "image_picker",
+      "id": "cover_image",
+      "label": "t:labels.cover_image"
+    },
+    {
+      "type": "text",
+      "id": "description",
+      "label": "t:labels.alt_text",
+      "info": "t:info.describe_the_video_for_customers_using_a"
+    },
+    {
+      "type": "richtext",
+      "id": "transcript",
+      "label": "t:labels.transcript",
+      "info": "t:info.text_version_of_the_video"
+    },
+    {
+      "type": "header",
+      "content": "t:content.layout"
+    },
+    {
+      "type": "checkbox",
+      "id": "full_width",
+      "label": "t:labels.full_width",
+      "default": false
+    },
+    {
+      "type": "range",
+      "id": "image_padding",
+      "min": 0,
+      "max": 40,
+      "step": 4,
+      "unit": "t:units.px",
+      "label": "t:labels.padding_around_the_player",
+      "default": 0
+    },
+    {
+      "type": "color_scheme",
+      "id": "color_scheme",
+      "label": "t:labels.color_scheme",
+      "default": "scheme-1"
+    },
+    {
+      "type": "header",
+      "content": "t:content.spacing"
+    },
+    {
+      "type": "range",
+      "id": "padding_top",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "t:units.px",
+      "label": "t:labels.top_padding",
+      "default": 48
+    },
+    {
+      "type": "range",
+      "id": "padding_bottom",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "t:units.px",
+      "label": "t:labels.bottom_padding",
+      "default": 48
+    }
+  ],
+  "presets": [
+    {
+      "name": "t:names.video"
+    }
+  ]
+}
+{% endschema %}

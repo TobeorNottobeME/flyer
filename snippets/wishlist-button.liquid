@@ -1,0 +1,33 @@
+{% doc %}
+  Heart toggle for the wishlist (localStorage, no app).
+  Styles live in assets/critical.css (.fl-wishlist-btn); state is driven by
+  assets/wishlist.js which syncs every [data-wishlist-toggle] on load.
+
+  @param {object} product - product object
+  @param {string} [class] - extra class (e.g. fl-wishlist-btn--card)
+
+  @example
+  {% render 'wishlist-button', product: product %}
+  {% render 'wishlist-button', product: product, class: 'fl-wishlist-btn--card' %}
+{% enddoc %}
+
+{%- if product -%}
+  {%- comment -%}
+    A toggle button: its name stays the same and names the product, so every
+    heart of a grid is told apart; aria-pressed alone says whether the
+    product is in the wishlist. The heart is drawn by the button's ::before
+    (assets/critical.css), outline, then filled once the product is in the
+    wishlist: no <svg> of its own, so a grid of cards stays light.
+  {%- endcomment -%}
+  {%- assign wishlist_title = product.title | escape -%}
+  <button
+    type="button"
+    class="fl-wishlist-btn{% if class != blank %} {{ class }}{% endif %}"
+    data-wishlist-toggle
+    data-handle="{{ product.handle }}"
+    data-product-id="{{ product.id }}"
+    aria-pressed="false"
+    aria-label="{{ 'wishlist.button.add_named' | t: title: wishlist_title }}"
+  >
+  </button>
+{%- endif -%}

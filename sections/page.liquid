@@ -1,0 +1,36 @@
+{% comment %}
+  FLYER — Page (templates/page.json).
+{% endcomment %}
+
+<div class="fl-page">
+  <h1 class="fl-page__title">{{ page.title | escape }}</h1>
+
+  {%- if page.content != blank -%}
+    <div class="fl-page__content fl-rte">{{ page.content }}</div>
+  {%- endif -%}
+</div>
+
+{% stylesheet %}
+  .fl-page {
+    width: min(720px, 100%);
+    margin-inline: auto;
+    padding-block: 48px 80px;
+  }
+
+  .fl-page__title {
+    margin-bottom: 32px;
+  }
+
+  /* 65 characters a line at most, read in one sweep (80 is the limit). */
+  .fl-page__content {
+    max-inline-size: 65ch;
+  }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "t:names.page",
+  "tag": "section",
+  "settings": []
+}
+{% endschema %}

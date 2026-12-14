@@ -1,0 +1,159 @@
+{% doc %}
+  Document title, canonical URL, description and social cards.
+
+  Charset and viewport are NOT emitted here — layout/theme.liquid already sets
+  them, and having both meant every page shipped them twice.
+
+  @example
+  {% render 'meta-tags' %}
+{% enddoc %}
+
+{%- liquid
+  assign meta_title = page_title | default: shop.name
+  assign meta_description = page_description | default: shop.description | default: shop.name
+  assign meta_url = canonical_url | default: request.origin
+
+  assign meta_type = 'website'
+  case request.page_type
+    when 'product'
+      assign meta_type = 'product'
+    when 'article'
+      assign meta_type = 'article'
+  endcase
+
+  # Falls back to the merchant's brand image so shared links are never bare.
+  assign share_image = page_image | default: settings.brand_image
+-%}
+
+<title>
+  {{ page_title }}
+  {%- if current_tags %} &ndash; {{ current_tags | join: ', ' }}{% endif -%}
+  {%- if current_page != 1 %} &ndash; {{ 'general.pagination.page' | t: number: current_page }}{% endif -%}
+  {%- unless page_title contains shop.name %} &ndash; {{ shop.name }}{% endunless -%}
+</title>
+
+<link rel="canonical" href="{{ canonical_url }}">
+
+{%- comment -%} Always a description: the store's own when the page has none. {%- endcomment -%}
+<meta name="description" content="{{ page_description | default: shop.description | default: shop.name | escape }}">
+
+<meta property="og:site_name" content="{{ shop.name | escape }}">
+<meta property="og:locale" content="{{ request.locale.iso_code | split: '-' | first }}_{{ localization.country.iso_code }}">
+{%- comment -%} Every other published language, one tag each, never the current one. {%- endcomment -%}
+{%- for shop_locale in shop.published_locales -%}
+  {%- if shop_locale.iso_code != request.locale.iso_code -%}
+    <meta property="og:locale:alternate" content="{{ shop_locale.iso_code | split: '-' | first }}_{{ localization.country.iso_code }}">
+  {%- endif -%}
+{%- endfor -%}
+<meta property="og:url" content="{{ meta_url }}">
+<meta property="og:title" content="{{ meta_title | escape }}">
+<meta property="og:type" content="{{ meta_type }}">
+<meta property="og:description" content="{{ meta_description | escape }}">
+
+{%- if share_image -%}
+  {%- assign share_src = share_image | image_url: width: 1200 -%}
+  <meta property="og:image" content="https:{{ share_src }}">
+  <meta property="og:image:secure_url" content="https:{{ share_src }}">
+  <meta property="og:image:width" content="{{ share_image.width }}">
+  <meta property="og:image:height" content="{{ share_image.height }}">
+  <meta property="og:image:alt" content="{{ share_image.alt | default: meta_title | escape }}">
+{%- endif -%}
+
+{%- if request.page_type == 'product' -%}
+  {%- comment -%} A machine number with a decimal point, never the shop's money format. {%- endcomment -%}
+  <meta property="og:price:amount" content="{{ product.price | divided_by: 100.0 }}">
+  <meta property="og:price:currency" content="{{ cart.currency.iso_code }}">
+  <meta property="product:price:amount" content="{{ product.price | divided_by: 100.0 }}">
+  <meta property="product:price:currency" content="{{ cart.currency.iso_code }}">
+{%- endif -%}
+
+<meta name="twitter:card" content="{% if share_image %}summary_large_image{% else %}summary{% endif %}">
+<meta name="twitter:title" content="{{ meta_title | escape }}">
+<meta name="twitter:description" content="{{ meta_description | escape }}">
+
+{%- comment -%} Rich results for products and articles. {%- endcomment -%}
+{%- if request.page_type == 'product' -%}
+  <script type="application/ld+json">
+    {{ product | structured_data }}
+  </script>
+{%- elsif request.page_type == 'article' -%}
+  <script type="application/ld+json">
+    {{ article | structured_data }}
+  </script>
+{%- endif -%}
+
+{%- comment -%}
+  Site-level and navigational structured data. Product and article bodies come
+  from Shopify's structured_data filter above; this adds what it does not
+  emit: the store (OnlineStore), the site search action and the list of products
+  shown on a collection page. No BreadcrumbList: the product page's trail is
+  a section setting the merchant can turn off, which this layout snippet
+  cannot read, and only content sure to be visible is marked up.
+{%- endcomment -%}
+{%- if request.page_type == 'index' -%}
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "OnlineStore",
+      "name": {{ shop.name | json }},
+      "url": {{ request.origin | json }}
+      {%- if settings.logo -%}
+        , "logo": {{ settings.logo | image_url: width: 600 | prepend: 'https:' | json }}
+      {%- endif -%}
+      {%- assign social_urls = '' -%}
+      {%- assign social_handles = 'instagram,tiktok,facebook,x,pinterest,youtube,linkedin' | split: ',' -%}
+      {%- for handle in social_handles -%}
+        {%- assign key = 'social_' | append: handle -%}
+        {%- if settings[key] != blank -%}
+          {%- assign social_urls = social_urls | append: settings[key] | append: '|' -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {%- if social_urls != blank -%}
+        , "sameAs": {{ social_urls | split: '|' | json }}
+      {%- endif -%}
+    }
+  </script>
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      "name": {{ shop.name | json }},
+      "url": {{ request.origin | json }},
+      "potentialAction": {
+        "@type": "SearchAction",
+        "target": {
+          "@type": "EntryPoint",
+          {%- assign search_placeholder = '{' | append: 'search_term_string' | append: '}' -%}
+          "urlTemplate": {{ request.origin | append: routes.search_url | append: '?q=' | append: search_placeholder | json }}
+        },
+        "query-input": "required name=search_term_string"
+      }
+    }
+  </script>
+{%- endif -%}
+
+{%- if request.page_type == 'collection' and collection.products_count > 0 -%}
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "CollectionPage",
+      "name": {{ collection.title | json }},
+      "url": {{ request.origin | append: collection.url | json }},
+      "mainEntity": {
+        "@type": "ItemList",
+        "numberOfItems": {{ collection.products_count }},
+        "itemListElement": [
+          {%- for item in collection.products limit: 12 -%}
+            {%- unless forloop.first -%},{%- endunless -%}
+            {
+              "@type": "ListItem",
+              "position": {{ forloop.index }},
+              "url": {{ request.origin | append: item.url | json }},
+              "name": {{ item.title | json }}
+            }
+          {%- endfor -%}
+        ]
+      }
+    }
+  </script>
+{%- endif -%}

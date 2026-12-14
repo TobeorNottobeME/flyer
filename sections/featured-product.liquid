@@ -1,0 +1,1455 @@
+{% comment %}
+  Featured product.
+  A complete product card as a content section: simplified gallery (main media
+  + thumbnails) beside a block-based info column. <fl-featured-product> mirrors
+  the product page mechanics (gallery swap, variant selection rendered by the
+  server through the Section Rendering API with option_values, combined
+  listings, price and availability updates, purchase options, add-to-cart
+  states) with its own element name and fl-featprod__* classes so it never
+  collides with sections/product.liquid.
+  Works without JS (native form post). Shows a placeholder when no product is
+  selected.
+{% endcomment %}
+
+{%- liquid
+  assign feat_product = section.settings.product
+  assign current_variant = feat_product.selected_or_first_available_variant
+  assign form_id = 'FeaturedProductForm-' | append: section.id
+
+  assign grid_class = 'fl-featprod__grid'
+  assign media_right = false
+  if section.settings.media_position == 'right'
+    assign grid_class = 'fl-featprod__grid fl-featprod__grid--right'
+    assign media_right = true
+  endif
+
+  # Wider than the page width, the slot stops growing: cap the size so a
+  # wide screen does not fetch images for a width it never gets.
+  # The page content stops at the page width minus its two margins
+  # (critical.css, --content-width): the cap follows that, not the raw page
+  # width, or a wide screen fetches the margins it never shows.
+  assign page_margins = settings.min_page_margin | times: 2
+  assign content_px = settings.max_page_width | minus: page_margins
+  # Two equal columns 64px apart from 990px up, one below (CSS further down):
+  # the media slot is the content width less that gap, halved — not a bare
+  # 50vw, and not 100vw below 990px, where the slot is the content width.
+  assign media_sizes_cap = content_px | minus: 64 | divided_by: 2
+  assign media_inset = page_margins | plus: 64
+  assign media_sizes = '(min-width: ' | append: settings.max_page_width | append: 'px) ' | append: media_sizes_cap | append: 'px, (max-width: 989px) calc(100vw - ' | append: page_margins | append: 'px), calc((100vw - ' | append: media_inset | append: 'px) / 2)'
+-%}
+
+{%- comment -%}
+  Without a product the section is an editor preview only: shoppers get
+  nothing rather than an "Example product" with a made-up price.
+{%- endcomment -%}
+{%- if feat_product != blank or request.design_mode -%}
+<fl-featured-product
+  data-section-id="{{ section.id }}"
+  data-product-id="{{ feat_product.id }}"
+  data-product-handle="{{ feat_product.handle }}"
+  data-product-title="{{ feat_product.title | escape }}"
+  data-product-url="{{ feat_product.url }}"
+  class="fl-featprod full-width color-{{ section.settings.color_scheme }}"
+  {% render 'reveal' %}
+  style="padding-block: {{ section.settings.padding_top }}px {{ section.settings.padding_bottom }}px"
+  data-text-add="{{ 'products.product.add_to_cart' | t }}"
+  data-text-add-subscription="{{ 'products.subscription.subscribe_button' | t }}"
+  data-text-adding="{{ 'products.product.adding' | t }}"
+  data-text-added="{{ 'products.product.added_to_cart' | t }}"
+  data-text-option-error="{{ 'products.product.variant_load_error' | t }}"
+  data-text-option-link="{{ 'products.product.open_option_page' | t }}"
+>
+  <div class="fl-featprod__inner">
+    {%- if feat_product == blank -%}
+      {%- comment -%} Editor preview: nothing picked yet. {%- endcomment -%}
+      <div class="{{ grid_class }}">
+        {%- capture placeholder_gallery -%}
+        <div class="fl-featprod__gallery">
+          <div class="fl-featprod__viewer fl-media">
+            <div class="fl-featprod__media">
+              {{ 'product-1' | placeholder_svg_tag: 'fl-featprod__ph' | replace: '<svg ', '<svg aria-hidden="true" focusable="false" ' }}
+            </div>
+          </div>
+        </div>
+        {%- endcapture -%}
+        {%- unless media_right -%}{{ placeholder_gallery }}{%- endunless -%}
+        <div class="fl-featprod__info">
+          <h2 class="fl-featprod__title">{{ 'products.card.placeholder_title' | t }}</h2>
+          <div class="fl-featprod__price">
+            {% render 'price', product: feat_product, price: 4995 %}
+          </div>
+        </div>
+        {%- if media_right -%}{{ placeholder_gallery }}{%- endif -%}
+      </div>
+    {%- else -%}
+      <div class="{{ grid_class }}">
+        {%- comment -%} Gallery: first or last in the markup, as on screen (no CSS order). {%- endcomment -%}
+        {%- capture gallery_html -%}
+        {%- comment -%} Gallery {%- endcomment -%}
+        <div class="fl-featprod__gallery" role="group" aria-label="{{ 'products.product.media_label' | t }}">
+          <div class="fl-featprod__viewer fl-media">
+            {%- if feat_product.media.size > 0 -%}
+              {%- comment -%}
+                Every media is rendered: a capped gallery made the "Image X of
+                Y" count lie and left the variant image swap without a target.
+                Only the first one is visible, the rest are hidden and lazy.
+              {%- endcomment -%}
+              {%- for media in feat_product.media -%}
+                <div
+                  class="fl-featprod__media"
+                  data-media-item
+                  data-media-id="{{ media.id }}"
+                  {% unless forloop.first %}
+                    hidden
+                  {% endunless %}
+                >
+                  {%- liquid
+                    # First section of the page: its first media is the largest
+                    # paint, fetched before the rest. Elsewhere it waits (lazy).
+                    assign media_first = false
+                    if section.index == 1 and forloop.first
+                      assign media_first = true
+                    endif
+                  -%}
+                  {%- if media.media_type == 'image' -%}
+                    {%- liquid
+                      assign media_alt = media.alt | default: feat_product.title | escape
+                      assign load = 'lazy'
+                      assign priority = 'auto'
+                      if media_first
+                        assign load = 'eager'
+                        assign priority = 'high'
+                      endif
+                    -%}
+                    {{
+                      media.preview_image
+                      | image_url: width: 1400
+                      | image_tag:
+                        widths: '450, 650, 750, 900, 1100, 1400',
+                        sizes: media_sizes,
+                        alt: media_alt,
+                        loading: load,
+                        fetchpriority: priority
+                    }}
+                  {%- else -%}
+                    {%- liquid
+                      assign media_hidden = true
+                      if forloop.first
+                        assign media_hidden = false
+                      endif
+                      render 'media-player', media: media, priority: media_first, hidden: media_hidden, product_title: feat_product.title
+                    -%}
+                  {%- endif -%}
+                </div>
+              {%- endfor -%}
+            {%- else -%}
+              <div class="fl-featprod__media" data-media-item>
+                {{ 'product-1' | placeholder_svg_tag: 'fl-featprod__ph' | replace: '<svg ', '<svg aria-hidden="true" focusable="false" ' }}
+              </div>
+            {%- endif -%}
+          </div>
+
+          {%- if feat_product.media.size > 1 -%}
+            <div class="fl-featprod__thumbs">
+              {%- for media in feat_product.media -%}
+                {%- liquid
+                  case media.media_type
+                    when 'video', 'external_video'
+                      assign media_item_key = 'products.product.media_position_video'
+                    when 'model'
+                      assign media_item_key = 'products.product.media_position_model'
+                    else
+                      assign media_item_key = 'products.product.media_position'
+                  endcase
+                -%}
+                <button
+                  type="button"
+                  class="fl-featprod__thumb"
+                  data-thumb
+                  data-media-id="{{ media.id }}"
+                  aria-label="{{ media_item_key | t: index: forloop.index, total: feat_product.media.size }}"
+                  {% if forloop.first %}
+                    aria-current="true"
+                  {% endif %}
+                >
+                  {{
+                    media.preview_image
+                    | image_url: width: 160
+                    | image_tag: widths: '80, 120, 160', sizes: '64px', alt: '', loading: 'lazy'
+                  }}
+                </button>
+              {%- endfor -%}
+            </div>
+          {%- endif -%}
+        </div>
+        {%- endcapture -%}
+        {%- unless media_right -%}{{ gallery_html }}{%- endunless -%}
+
+        {%- comment -%} Info column (blocks) {%- endcomment -%}
+        <div class="fl-featprod__info">
+          {%- for block in section.blocks -%}
+            {%- case block.type -%}
+              {%- when '@app' -%}
+                {% render block %}
+
+              {%- when 'custom_liquid' -%}
+                {%- if block.settings.custom_liquid != blank -%}
+                  <div class="fl-featprod__block" {{ block.shopify_attributes }}>
+                    {{ block.settings.custom_liquid }}
+                  </div>
+                {%- endif -%}
+
+              {%- when 'title' -%}
+                <div class="fl-featprod__block" {{ block.shopify_attributes }}>
+                  {%- if block.settings.show_vendor and feat_product.vendor != blank -%}
+                    <p class="fl-featprod__vendor">
+                      <span class="visually-hidden">{{ 'products.product.vendor_named' | t: vendor: feat_product.vendor }}</span>
+                      <span aria-hidden="true">{{ feat_product.vendor | escape }}</span>
+                    </p>
+                  {%- endif -%}
+                  <h2 class="fl-featprod__title">{{ feat_product.title | escape }}</h2>
+                </div>
+
+              {%- when 'price' -%}
+                <div class="fl-featprod__block" {{ block.shopify_attributes }}>
+                  <div class="fl-featprod__price" data-price aria-live="polite">
+                    {% render 'price', product: feat_product, variant: current_variant, show_from: false %}
+                  </div>
+                  {%- liquid
+                    assign shipping_policy_url = ''
+                    if shop.shipping_policy.body != blank
+                      assign shipping_policy_url = shop.shipping_policy.url
+                    endif
+                  -%}
+                  {% render 'tax-note',
+                    taxes_included: cart.taxes_included,
+                    duties_included: cart.duties_included,
+                    shipping_policy_url: shipping_policy_url,
+                    class: 'fl-featprod__tax'
+                  %}
+                </div>
+
+              {%- when 'variant_picker' -%}
+                {%- unless feat_product.has_only_default_variant -%}
+                  <div class="fl-featprod__block" data-variant-picker {{ block.shopify_attributes }}>
+                    {%- for option in feat_product.options_with_values -%}
+                      {%- assign option_loop_index = forloop.index -%}
+                      <fieldset class="fl-featprod__option" data-option-fieldset data-option-name="{{ option.name | escape }}">
+                        <legend class="fl-featprod__legend">
+                          {{ 'general.format.label_colon' | t: label: option.name }}
+                          <span class="fl-featprod__legend-value" data-option-value>
+                            {{- option.selected_value | escape -}}
+                          </span>
+                        </legend>
+                        <div class="fl-featprod__values">
+                          {%- for value in option.values -%}
+                            {%- assign input_id = 'FeaturedOption-' | append: section.id | append: '-' | append: option_loop_index | append: '-' | append: forloop.index -%}
+                            {%- comment -%}
+                              Combined listings: a value that belongs to another
+                              product of the group carries that product's address.
+                            {%- endcomment -%}
+                            <input
+                              type="radio"
+                              id="{{ input_id }}"
+                              class="visually-hidden fl-featprod__radio"
+                              name="FeaturedOption-{{ section.id }}-{{ option_loop_index }}"
+                              value="{{ value | escape }}"
+                              data-option-value-id="{{ value.id }}"
+                              data-product-url="{{ value.product_url }}"
+                              {% if value.selected %}
+                                checked
+                              {% endif %}
+                            >
+                            {%- comment -%}
+                              Availability comes from the server (product_option_value),
+                              rendered again through the Section Rendering API on
+                              every change: no list of every variant in the page.
+                            {%- endcomment -%}
+                            <label
+                              class="fl-featprod__value{% unless value.exists %} is-unavailable{% else %}{% unless value.available %} is-soldout{% endunless %}{% endunless %}"
+                              for="{{ input_id }}"
+                            >
+                              {%- if value.swatch.image -%}
+                                <span class="fl-featprod__swatch" aria-hidden="true">{{ value.swatch.image | image_url: width: 64 | image_tag: alt: '', loading: 'lazy', width: 22, height: 22, widths: '32, 64', sizes: '22px', class: 'fl-featprod__swatch-img' }}</span>
+                              {%- elsif value.swatch.color -%}
+                                <span class="fl-featprod__swatch" style="background-color: {{ value.swatch.color }}" aria-hidden="true"></span>
+                              {%- endif -%}
+                              {{ value | escape }}
+                              {%- unless value.exists -%}
+                                <span class="visually-hidden">{{ 'products.product.unavailable' | t }}</span>
+                              {%- else -%}
+                                {%- unless value.available -%}
+                                  <span class="visually-hidden">{{ 'products.product.sold_out' | t }}</span>
+                                {%- endunless -%}
+                              {%- endunless -%}
+                            </label>
+                          {%- endfor -%}
+                        </div>
+                      </fieldset>
+                    {%- endfor -%}
+                    {%- comment -%}
+                      Filled by <fl-featured-product> when a choice cannot be
+                      shown: the previous choice comes back and this line says
+                      why. Present and empty from the start so the alert is
+                      announced.
+                    {%- endcomment -%}
+                    <p class="fl-featprod__option-error" data-option-error role="alert"></p>
+
+                    {%- comment -%}
+                      When scripting is off the radios cannot change the
+                      variant (they carry no name="id"): they are hidden, the
+                      variant shown with its price is the one added, and the
+                      other choices are on the product page, whose own
+                      fallback lists every variant. No loop over the variants
+                      here: a featured section must not paginate them.
+                    {%- endcomment -%}
+                    <noscript>
+                      <p class="fl-featprod__nojs">
+                        <a href="{{ feat_product.url }}">{{ 'products.card.choose_options' | t }}</a>
+                      </p>
+                    </noscript>
+                  </div>
+                {%- endunless -%}
+
+              {%- when 'quantity' -%}
+                <div class="fl-featprod__block" {{ block.shopify_attributes }}>
+                  <label class="fl-label fl-label--fit" for="FeaturedQuantity-{{ section.id }}">
+                    {{- 'products.product.quantity' | t -}}
+                  </label>
+                  <div class="fl-featprod__qty">
+                    <button
+                      type="button"
+                      class="fl-featprod__qty-btn"
+                      data-qty-minus
+                      aria-label="{{ 'products.product.decrease_quantity' | t: title: feat_product.title }}"
+                    >
+                      &minus;
+                    </button>
+                    <input
+                      type="number"
+                      id="FeaturedQuantity-{{ section.id }}"
+                      class="fl-featprod__qty-input"
+                      name="quantity"
+                      value="{{ current_variant.quantity_rule.min }}"
+                      min="{{ current_variant.quantity_rule.min }}"
+                      step="{{ current_variant.quantity_rule.increment }}"
+                      {% if current_variant.quantity_rule.max != nil %}
+                        max="{{ current_variant.quantity_rule.max }}"
+                      {% endif %}
+                      aria-describedby="FeaturedQuantityRules-{{ section.id }} FeaturedQuantity-{{ section.id }}-error"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      form="{{ form_id }}"
+                      data-qty-input
+                    >
+                    <button
+                      type="button"
+                      class="fl-featprod__qty-btn"
+                      data-qty-plus
+                      aria-label="{{ 'products.product.increase_quantity' | t: title: feat_product.title }}"
+                    >
+                      +
+                    </button>
+                  </div>
+                  {%- assign quantity_rules_id = 'FeaturedQuantityRules-' | append: section.id -%}
+                  {% render 'quantity-rules', variant: current_variant, id: quantity_rules_id %}
+                  <p class="fl-field__error" id="FeaturedQuantity-{{ section.id }}-error" data-qty-error hidden></p>
+                </div>
+
+              {%- when 'buy_buttons' -%}
+                <div class="fl-featprod__block fl-featprod__buy" {{ block.shopify_attributes }}>
+                  {% form 'product', feat_product, id: form_id, data-product-form: '' %}
+                    {%- comment -%}
+                      Always sent: without scripting it adds the variant shown.
+                    {%- endcomment -%}
+                    <input
+                      type="hidden"
+                      name="id"
+                      value="{{ current_variant.id }}"
+                      data-variant-input
+                      data-featured-media="{{ current_variant.featured_media.id }}"
+                    >
+
+                    {%- comment -%}
+                      Purchase options of the selected variant, rendered again
+                      with the price on every change.
+                    {%- endcomment -%}
+                    <div data-selling-plans>
+                      {% render 'selling-plan-picker', product: feat_product, variant: current_variant, section: section %}
+                    </div>
+
+                    {%- if feat_product.gift_card? -%}
+                      {% render 'gift-card-recipient', id_prefix: form_id %}
+                    {%- endif -%}
+
+                    {%- liquid
+                      # Same rules as the product section: a required plan with
+                      # none allocated keeps the button off; out of stock but
+                      # still sold (inventory policy "continue") keeps it on
+                      # with a note on when it ships.
+                      assign plan_blocked = false
+                      if feat_product.requires_selling_plan and current_variant.selling_plan_allocations.size == 0
+                        assign plan_blocked = true
+                      endif
+                      assign add_disabled = true
+                      if current_variant.available and plan_blocked == false
+                        assign add_disabled = false
+                      endif
+                      assign backorder = false
+                      if current_variant.available and current_variant.inventory_management == 'shopify' and current_variant.inventory_quantity <= 0
+                        if current_variant.inventory_policy == 'continue'
+                          assign backorder = true
+                        endif
+                      endif
+                    -%}
+                    <button
+                      type="submit"
+                      name="add"
+                      class="fl-btn fl-featprod__add"
+                      data-add-button
+                      {% if add_disabled %}
+                        disabled
+                      {% endif %}
+                    >
+                      <span data-add-label>
+                        {%- if current_variant == blank or plan_blocked -%}
+                          {{ 'products.product.unavailable' | t }}
+                        {%- elsif current_variant.available -%}
+                          {%- if feat_product.requires_selling_plan -%}
+                            {{ 'products.subscription.subscribe_button' | t }}
+                          {%- else -%}
+                            {{ 'products.product.add_to_cart' | t }}
+                          {%- endif -%}
+                        {%- else -%}
+                          {{ 'products.product.sold_out' | t }}
+                        {%- endif -%}
+                      </span>
+                    </button>
+                    <div class="fl-featprod__backorder" data-backorder aria-live="polite">
+                      {%- if backorder -%}
+                        <p class="fl-featprod__backorder-note">
+                          {%- if current_variant.next_incoming_date -%}
+                            {%- capture incoming_date -%}
+                              {%- render 'date-long', date: current_variant.next_incoming_date -%}
+                            {%- endcapture -%}
+                            {{ 'products.backorder.ships_on_date_html' | t: date: incoming_date }}
+                          {%- else -%}
+                            {{ 'products.backorder.ships_later' | t }}
+                          {%- endif -%}
+                        </p>
+                      {%- endif -%}
+                    </div>
+                    <span class="visually-hidden" role="status" data-add-status></span>
+                    {%- if block.settings.show_dynamic_checkout -%}
+                      {%- unless feat_product.gift_card? -%}{{ form | payment_button }}{%- endunless -%}
+                      {{ form | payment_terms }}
+                    {%- endif -%}
+                  {% endform %}
+                </div>
+
+              {%- when 'description' -%}
+                {%- if feat_product.description != blank -%}
+                  <div class="fl-featprod__block fl-rte" {{ block.shopify_attributes }}>
+                    {{ feat_product.description }}
+                  </div>
+                {%- endif -%}
+
+              {%- when 'text' -%}
+                {%- if block.settings.text != blank -%}
+                  <p class="fl-featprod__text" {{ block.shopify_attributes }}>{{ block.settings.text | escape }}</p>
+                {%- endif -%}
+            {%- endcase -%}
+          {%- endfor -%}
+
+          {%- if section.settings.show_details_link -%}
+            <a class="fl-featprod__link" href="{{ feat_product.url }}">
+              {{- 'products.product.view_details' | t -}}
+              <span class="visually-hidden"> {{ feat_product.title | escape }}</span>
+            </a>
+          {%- endif -%}
+        </div>
+        {%- if media_right -%}{{ gallery_html }}{%- endif -%}
+      </div>
+
+      {%- comment -%}
+        The selected variant only, read from each Section Rendering answer
+        for shopify:product:select: no list of every variant in the page.
+      {%- endcomment -%}
+      <script type="application/json" data-variant-json>{{ feat_product.selected_variant | json }}</script>
+    {%- endif -%}
+  </div>
+</fl-featured-product>
+{% render 'model-xr', product: feat_product %}
+{%- endif -%}
+
+{% stylesheet %}
+  .fl-featprod {
+    display: block;
+  }
+
+  .fl-featprod__inner {
+    width: var(--content-width);
+    margin-inline: auto;
+  }
+
+  .fl-featprod__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+
+  /* --- Gallery --- */
+  .fl-featprod__gallery {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .fl-featprod__viewer {
+    min-width: 0;
+  }
+
+  .fl-featprod__media img,
+  .fl-featprod__media video,
+  .fl-featprod__media iframe,
+  .fl-featprod__media model-viewer {
+    width: 100%;
+  }
+
+  /* Shopify placeholder SVGs inherit `fill`, which defaults to solid black. */
+  .fl-featprod__ph {
+    width: 100%;
+    aspect-ratio: var(--card-ratio);
+    fill: var(--color-muted);
+    opacity: 0.35;
+  }
+
+  .fl-featprod__thumbs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .fl-featprod__thumb {
+    width: 64px;
+    height: 64px;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-btn);
+    background: var(--color-surface);
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+  }
+
+  @media (hover: hover) {
+    .fl-featprod__thumb:hover {
+      border-color: var(--color-muted);
+    }
+  }
+
+  /* 2px ring, not only a darker border: the media in view does not rest on
+     colour alone (WCAG 1.4.1). */
+  .fl-featprod__thumb[aria-current='true'] {
+    border-color: var(--color-ink);
+    box-shadow: inset 0 0 0 1px var(--color-ink);
+  }
+
+  .fl-featprod__thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* --- Info column --- */
+  .fl-featprod__info {
+    min-width: 0;
+  }
+
+  .fl-featprod__info > * + * {
+    margin-block-start: 20px;
+  }
+
+  /* An app block keeps a line of room from the first paint, so content an app
+     injects later does not push the form down. */
+  .fl-featprod__info .shopify-app-block {
+    min-height: 24px;
+  }
+
+  .fl-featprod__vendor {
+    margin-bottom: 8px;
+    font-size: var(--font-size-xs);
+    color: var(--color-muted);
+  }
+
+  .fl-featprod__title {
+    margin: 0;
+  }
+
+  .fl-featprod__price {
+    font-size: var(--font-size-xl);
+  }
+
+  .fl-featprod__tax {
+    margin-top: 4px;
+    font-size: var(--font-size-xs);
+    color: var(--color-muted);
+  }
+
+  /* --- Variant picker --- */
+  .fl-featprod__option {
+    min-width: 0;
+    margin: 0 0 16px;
+    padding: 0;
+    border: 0;
+  }
+
+  .fl-featprod__option:last-child {
+    margin-bottom: 0;
+  }
+
+  /* Why a choice could not be shown; empty (no height) until then. */
+  .fl-featprod__option-error {
+    margin: 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-ink);
+  }
+
+  .fl-featprod__option-error a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  /* Without scripting the radios cannot change the variant: the link to the
+     product page stands in for them. */
+  .no-js .fl-featprod__option {
+    display: none;
+  }
+
+  .fl-featprod__nojs {
+    margin: 0;
+  }
+
+  .fl-featprod__legend {
+    padding: 0 0 12px;
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+  }
+
+  .fl-featprod__legend-value {
+    color: var(--color-ink);
+  }
+
+  .fl-featprod__values {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .fl-featprod__value {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 16px;
+    border: var(--pill-border-width, 1px) solid
+      rgba(var(--color-ink-rgb), var(--pill-border-opacity, 0.55));
+    border-radius: var(--pill-radius, 4px);
+    box-shadow: var(--pill-shadow);
+    background: var(--color-bg);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-featprod__value {
+      min-height: 48px;
+      min-width: 48px;
+    }
+  }
+
+  @media (hover: hover) {
+    .fl-featprod__value:hover {
+      border-color: var(--color-ink);
+    }
+  }
+
+  .fl-featprod__value.is-soldout {
+    color: var(--color-muted);
+    text-decoration: line-through;
+  }
+
+  .fl-featprod__value.is-unavailable {
+    color: var(--color-muted);
+    border-style: dashed;
+  }
+
+  .fl-featprod__radio:checked + .fl-featprod__value {
+    border-color: var(--color-ink);
+    background: var(--color-ink);
+    color: var(--color-bg);
+  }
+
+  /* Chosen but sold out: no fill, so a 2px ink ring (not a shade of grey)
+     tells it apart from the other sold-out values (WCAG 1.4.1). */
+  .fl-featprod__radio:checked + .fl-featprod__value:where(.is-soldout, .is-unavailable) {
+    border-color: var(--color-ink);
+    box-shadow: inset 0 0 0 1px var(--color-ink);
+    background: transparent;
+    color: var(--color-muted);
+  }
+
+  .fl-featprod__radio:focus-visible + .fl-featprod__value {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  /* --- Quantity stepper --- */
+  .fl-featprod__qty {
+    display: inline-flex;
+    gap: 8px;
+    align-items: stretch;
+    overflow: hidden;
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-input);
+  }
+
+  .fl-featprod__qty-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    min-height: 44px;
+    border: 0;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-size: var(--font-size-xl);
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-featprod__qty-btn {
+      min-height: 48px;
+    }
+  }
+
+  @media (hover: hover) {
+    .fl-featprod__qty-btn:hover {
+      background: var(--color-surface);
+    }
+  }
+
+  .fl-featprod__gift {
+    margin-bottom: 20px;
+  }
+
+  .fl-featprod__gift-switch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .fl-featprod__gift-help {
+    display: block;
+    margin-top: 4px;
+    font-size: var(--font-size-xs);
+    color: var(--color-muted);
+  }
+
+  /* The stepper clips its children to its rounded border (overflow: hidden),
+     which also clipped the 2px focus ring of the buttons and the field: the
+     ring is drawn inside instead. */
+  .fl-featprod__qty-btn:focus-visible,
+  .fl-featprod__qty-input:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .fl-featprod__qty-input {
+    width: 3.5rem;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    text-align: center;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    appearance: textfield;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-featprod__qty-input {
+      min-height: 48px;
+    }
+  }
+
+  .fl-featprod__qty-input::-webkit-outer-spin-button,
+  .fl-featprod__qty-input::-webkit-inner-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+
+  /* --- Buy buttons --- */
+  .fl-featprod__add {
+    width: 100%;
+  }
+
+  .fl-featprod__buy .shopify-payment-button {
+    margin-top: 12px;
+  }
+
+  /* Hover of Shopify's unbranded "Buy it now" button, at 0,3,0 like
+     Shopify's own rule: this sheet comes after Shopify's
+     accelerated-checkout stylesheet in the page (content_for_header), so
+     the same specificity wins by order. Base colours are in critical.css. */
+  @media (hover: hover) {
+    .shopify-payment-button__button--unbranded:hover:not([disabled]) {
+      color: var(--color-outline-label, var(--color-ink));
+      background-color: var(--color-surface);
+    }
+  }
+
+  /* Out of stock but still sold: when it ships, under the button. */
+  .fl-featprod__backorder:empty {
+    display: none;
+  }
+
+  .fl-featprod__backorder-note {
+    margin: 12px 0 0;
+    font-size: var(--font-size-xs);
+  }
+
+  /* --- Text block and details link --- */
+  .fl-featprod__text {
+    font-size: var(--font-size-md);
+    color: var(--color-muted);
+  }
+
+  .fl-featprod__link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+    transition: color 0.15s ease;
+  }
+
+  /* 48 px targets on touch screens and phone widths: this sheet loads after critical.css, so it sets them itself. */
+  @media (any-pointer: coarse), (max-width: 749px) {
+    .fl-featprod__link {
+      min-height: 48px;
+    }
+  }
+
+  @media (hover: hover) {
+    .fl-featprod__link:hover {
+      color: var(--color-ink);
+    }
+  }
+
+  /* --- Two columns on desktop --- */
+  @media (min-width: 990px) {
+    .fl-featprod__grid {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 64px;
+      align-items: center;
+    }
+
+  }
+
+  /* Colour or pattern of a value (Shopify swatch), next to its name, which
+     stays the accessible name. Kept as is in forced colours. */
+  .fl-featprod__swatch {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    overflow: hidden;
+    border: 1px solid var(--color-control-border);
+    border-radius: 50%;
+    forced-color-adjust: none;
+  }
+
+  .fl-featprod__swatch-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+{% endstylesheet %}
+
+{% javascript %}
+  if (!customElements.get('fl-featured-product')) {
+    customElements.define(
+      'fl-featured-product',
+      class extends HTMLElement {
+        connectedCallback() {
+          // Listeners set here are removed together on disconnect, so a
+          // re-inserted element never stacks a second copy of them.
+          if (this.flListeners) this.flListeners.abort();
+          this.flListeners = new AbortController();
+          this.flSignal = this.flListeners.signal;
+          this.form = this.querySelector('[data-product-form]');
+          this.variantInput = this.querySelector('[data-variant-input]');
+          this.addButton = this.querySelector('[data-add-button]');
+          this.addLabel = this.querySelector('[data-add-label]');
+          this.addStatus = this.querySelector('[data-add-status]');
+          // Variant changes are rendered by the server: the picked option
+          // values go to the Section Rendering API (option_values), which
+          // answers with the price, the availability of every value, the
+          // button, the purchase options and the quantity rule.
+          this.picker = this.querySelector('[data-variant-picker]');
+          if (this.picker) {
+            this.picker.addEventListener('change', (event) => this.onOptionChange(event), { signal: this.flSignal });
+          }
+          this.rememberChoice();
+          // The button says "Subscribe" while a plan is picked.
+          if (this.form) {
+            this.form.addEventListener('change', (event) => {
+              if (event.target.name !== 'selling_plan' || this._adding) return;
+              this.restoreButton();
+            }, { signal: this.flSignal });
+          }
+
+          this.initGallery();
+          this.initQuantity();
+          this.initFormStates();
+        }
+
+        disconnectedCallback() {
+
+          if (this.flListeners) this.flListeners.abort();
+          if (this._onCartChange) document.removeEventListener('fl:cart:change', this._onCartChange);
+          window.clearTimeout(this._revertTimer);
+        }
+
+        /* --- Gallery --- */
+        initGallery() {
+          this.thumbs = Array.from(this.querySelectorAll('[data-thumb]'));
+          this.thumbs.forEach((button) => {
+            button.addEventListener('click', () => this.showMedia(button.dataset.mediaId), { signal: this.flSignal });
+          });
+        }
+
+        showMedia(id) {
+          const target = this.querySelector('[data-media-item][data-media-id="' + id + '"]');
+          if (!target) return;
+          this.querySelectorAll('[data-media-item]').forEach((item) => {
+            if (item !== target && !item.hidden) this.pauseMedia(item);
+            item.hidden = item !== target;
+          });
+          // A video on a hidden slide waits for its poster (media-player).
+          target.querySelectorAll('video[data-poster]').forEach((video) => {
+            video.poster = video.dataset.poster;
+            video.removeAttribute('data-poster');
+          });
+          if (!this.thumbs) return;
+          this.thumbs.forEach((button) => {
+            if (button.dataset.mediaId === String(id)) {
+              button.setAttribute('aria-current', 'true');
+            } else {
+              button.removeAttribute('aria-current');
+            }
+          });
+        }
+
+        /* A hidden media keeps playing (sound included) unless paused:
+           native video, YouTube and Vimeo players, 3D model. */
+        pauseMedia(item) {
+          item.querySelectorAll('video').forEach((video) => video.pause());
+          item.querySelectorAll('iframe').forEach((frame) => {
+            const src = frame.src || '';
+            if (!frame.contentWindow) return;
+            if (src.includes('youtube')) {
+              // The exact origin of the player, never '*': no other page loaded in
+              // the frame can receive the command.
+              frame.contentWindow.postMessage('{"event":"command","func":"pauseVideo","args":""}', new URL(src).origin);
+            } else if (src.includes('vimeo')) {
+              frame.contentWindow.postMessage('{"method":"pause"}', new URL(src).origin);
+            }
+          });
+          item.querySelectorAll('model-viewer').forEach((model) => {
+            if (typeof model.pause === 'function') model.pause();
+          });
+        }
+
+        /* --- Quantity stepper --- */
+        initQuantity() {
+          const input = this.querySelector('[data-qty-input]');
+          if (!input) return;
+          // The variant's quantity rule (min, increment, max) is written on the
+          // field: the buttons step by the increment and stay inside the rule.
+          const read = (name, fallback) => {
+            const value = parseInt(input.getAttribute(name), 10);
+            return Number.isNaN(value) ? fallback : value;
+          };
+          const clamp = (n) => {
+            const min = read('min', 1);
+            const step = read('step', 1) || 1;
+            const max = read('max', Infinity);
+            if (Number.isNaN(n)) return min;
+            const bounded = Math.min(max, Math.max(min, n));
+            const snapped = min + Math.round((bounded - min) / step) * step;
+            return Math.min(max, snapped);
+          };
+          const minus = this.querySelector('[data-qty-minus]');
+          const plus = this.querySelector('[data-qty-plus]');
+          if (minus) {
+            minus.addEventListener('click', () => {
+              input.value = clamp(parseInt(input.value, 10) - read('step', 1));
+            }, { signal: this.flSignal });
+          }
+          if (plus) {
+            plus.addEventListener('click', () => {
+              input.value = clamp(parseInt(input.value, 10) + read('step', 1));
+            }, { signal: this.flSignal });
+          }
+          input.addEventListener('change', () => {
+            input.value = clamp(parseInt(input.value, 10));
+          }, { signal: this.flSignal });
+        }
+
+        /* --- Variants (Section Rendering API, option_values) --- */
+        selectedValueIds() {
+          if (!this.picker) return [];
+          return Array.from(this.picker.querySelectorAll('[data-option-fieldset]'))
+            .map((fieldset) => {
+              const checked = fieldset.querySelector('input:checked');
+              return checked ? checked.dataset.optionValueId : null;
+            })
+            .filter(Boolean);
+        }
+
+        // The address the section is rendered from: the product page, with
+        // the picked values and this section's id.
+        sectionUrl(productUrl) {
+          const url = new URL(productUrl, window.location.origin);
+          url.searchParams.set('option_values', this.selectedValueIds().join(','));
+          url.searchParams.set('section_id', this.dataset.sectionId);
+          return url;
+        }
+
+        onOptionChange(event) {
+          const target = event && event.target;
+          if (!target || !target.matches('input[type="radio"]')) return;
+          const fieldset = target.closest('[data-option-fieldset]');
+          const legendValue = fieldset ? fieldset.querySelector('[data-option-value]') : null;
+          if (legendValue) legendValue.textContent = target.value;
+          const errorLine = this.picker.querySelector('[data-option-error]');
+          if (errorLine) errorLine.textContent = '';
+          // shopify:product:select from the product element, resolved with
+          // the variant the server renders.
+          if (this._selectEvent) this._selectEvent.reject(new Error('superseded'));
+          this._selectEvent = window.flEvents
+            ? window.flEvents.productSelect(
+                this,
+                { id: this.dataset.productId, title: this.dataset.productTitle, handle: this.dataset.productHandle },
+                Array.from(this.picker.querySelectorAll('[data-option-fieldset]')).map((set) => {
+                  const checked = set.querySelector('input:checked');
+                  return { name: set.dataset.optionName || '', value: checked ? checked.value : '' };
+                })
+              )
+            : null;
+          // Combined listings: this value belongs to another product of the
+          // group, whose section replaces this one.
+          const productUrl = target.dataset.productUrl;
+          if (productUrl && productUrl !== this.dataset.productUrl) {
+            this.loadProduct(productUrl, target.id);
+            return;
+          }
+          this.renderVariant(target.id);
+        }
+
+        async fetchSection(productUrl) {
+          if (this._variantController) this._variantController.abort();
+          this._variantController = new AbortController();
+          const response = await fetch(this.sectionUrl(productUrl).toString(), { signal: this._variantController.signal });
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          return new DOMParser().parseFromString(await response.text(), 'text/html');
+        }
+
+        // The values shown before a change: a choice that cannot be shown
+        // gives way to them again.
+        rememberChoice() {
+          this._choice = this.picker
+            ? Array.from(this.picker.querySelectorAll('input[type="radio"]:checked')).map((input) => input.id)
+            : [];
+        }
+
+        // The choice could not be shown: the previous values come back (the
+        // price, the button and the hidden id still belong to them) and the
+        // line under the options says why, or links to the page of the
+        // other product when the value belongs to it. Nothing reloads.
+        restoreChoice(otherPage) {
+          if (!this.picker) return;
+          for (const id of this._choice || []) {
+            const input = document.getElementById(id);
+            if (!input) continue;
+            input.checked = true;
+            const fieldset = input.closest('[data-option-fieldset]');
+            const legendValue = fieldset ? fieldset.querySelector('[data-option-value]') : null;
+            if (legendValue) legendValue.textContent = input.value;
+          }
+          const line = this.picker.querySelector('[data-option-error]');
+          if (!line) return;
+          line.textContent = '';
+          if (!otherPage) {
+            line.textContent = this.dataset.textOptionError || '';
+            return;
+          }
+          const link = document.createElement('a');
+          link.href = otherPage;
+          link.textContent = this.dataset.textOptionLink || '';
+          line.append(link);
+        }
+
+        async renderVariant(focusId) {
+          if (!this.dataset.sectionId || !this.dataset.productUrl) return;
+          try {
+            const doc = await this.fetchSection(this.dataset.productUrl);
+            this.applyVariant(doc, focusId);
+          } catch (error) {
+            if (error && error.name === 'AbortError') return;
+            this.rejectSelect(error);
+            this.restoreChoice();
+          }
+        }
+
+        async loadProduct(productUrl, focusId) {
+          if (!this.dataset.sectionId) return;
+          try {
+            const doc = await this.fetchSection(productUrl);
+            const fresh = doc.querySelector('fl-featured-product');
+            // The section answers for the product it is set to: when that is
+            // not the product asked for, a link to its page is offered.
+            if (!fresh || fresh.dataset.productUrl !== new URL(productUrl, window.location.origin).pathname) {
+              throw new Error('Other product');
+            }
+            this.rejectSelect(new Error('product changed'));
+            this.replaceWith(fresh);
+            const again = focusId ? document.getElementById(focusId) : null;
+            if (again) again.focus();
+          } catch (error) {
+            if (error && error.name === 'AbortError') return;
+            this.rejectSelect(error);
+            // The page of that product, with the values picked.
+            const page = this.sectionUrl(productUrl);
+            page.searchParams.delete('section_id');
+            this.restoreChoice(page.toString());
+          }
+        }
+
+        rejectSelect(error) {
+          if (!this._selectEvent) return;
+          this._selectEvent.reject(error);
+          this._selectEvent = null;
+        }
+
+        // shopify:product:select is resolved with the variant the section
+        // rendered, or null when its JSON cannot be read.
+        resolveSelect(doc) {
+          if (!this._selectEvent) return;
+          let variant = null;
+          try {
+            const node = doc.querySelector('[data-variant-json]');
+            variant = node ? JSON.parse(node.textContent) : null;
+          } catch {
+            variant = null;
+          }
+          this._selectEvent.resolveWith(variant);
+          this._selectEvent = null;
+        }
+
+        swapInner(doc, selector) {
+          const current = this.querySelector(selector);
+          const fresh = doc.querySelector(selector);
+          if (current && fresh) current.innerHTML = fresh.innerHTML;
+        }
+
+        // Purchase options of the new variant, keeping the plan the shopper
+        // picked when the new variant offers it too.
+        swapPlans(doc) {
+          const current = this.querySelector('[data-selling-plans]');
+          const fresh = doc.querySelector('[data-selling-plans]');
+          if (!current || !fresh) return;
+          const checked = current.querySelector('input[name="selling_plan"]:checked');
+          current.innerHTML = fresh.innerHTML;
+          if (!checked) return;
+          const again = Array.from(current.querySelectorAll('input[name="selling_plan"]'))
+            .find((input) => input.value === checked.value);
+          if (again) again.checked = true;
+        }
+
+        applyVariant(doc, focusId) {
+          this.resolveSelect(doc);
+          this.swapInner(doc, '[data-price]');
+          this.swapInner(doc, '[data-backorder]');
+          this.swapPlans(doc);
+          this.swapInner(doc, '[data-variant-picker]');
+          this.rememberChoice();
+          if (focusId) {
+            const again = document.getElementById(focusId);
+            if (again) again.focus();
+          }
+
+          const freshInput = doc.querySelector('[data-variant-input]');
+          if (freshInput && this.variantInput) {
+            const changed = this.variantInput.value !== freshInput.value;
+            this.variantInput.value = freshInput.value;
+            this.variantInput.dataset.featuredMedia = freshInput.dataset.featuredMedia || '';
+            // Shop Pay Installments (payment_terms) listens to this field.
+            if (changed) this.variantInput.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+
+          const freshButton = doc.querySelector('[data-add-button]');
+          const freshLabel = doc.querySelector('[data-add-label]');
+          if (this.addButton && freshButton) this.addButton.disabled = freshButton.disabled;
+          if (this.addLabel && freshLabel) this.addLabel.textContent = freshLabel.textContent.trim();
+          if (this.addButton && !this.addButton.disabled) this.restoreButton();
+          if (this.addStatus) this.addStatus.textContent = '';
+
+          this.syncQuantity(doc);
+
+          const media = this.variantInput ? this.variantInput.dataset.featuredMedia : '';
+          if (media) this.showMedia(media);
+        }
+
+        // The quantity field takes the new variant's rule (min, step, max),
+        // and the rule paragraph under it follows.
+        syncQuantity(doc) {
+          const qty = this.querySelector('[data-qty-input]');
+          const freshQty = doc.querySelector('[data-qty-input]');
+          if (!qty || !freshQty) return;
+          ['min', 'step', 'max'].forEach((name) => {
+            if (freshQty.hasAttribute(name)) qty.setAttribute(name, freshQty.getAttribute(name));
+            else qty.removeAttribute(name);
+          });
+          const min = parseInt(qty.getAttribute('min'), 10) || 1;
+          if ((parseInt(qty.value, 10) || 0) < min) qty.value = min;
+          (qty.getAttribute('aria-describedby') || '').split(' ').filter(Boolean).forEach((id) => {
+            const current = document.getElementById(id);
+            const fresh = doc.getElementById(id);
+            if (current && fresh && !current.hasAttribute('data-qty-error')) current.replaceWith(fresh);
+          });
+        }
+
+        // Label of the button for the variant the server last rendered, and
+        // for the purchase option picked (one-time or a plan).
+        restoreButton() {
+          if (!this.addButton || !this.addLabel) return;
+          if (this.addStatus) this.addStatus.textContent = '';
+          if (this.addButton.disabled) return;
+          this.addLabel.textContent = this.addText();
+        }
+
+        addText() {
+          const plan = this.form ? this.form.querySelector('input[name="selling_plan"]:checked') : null;
+          return plan && plan.value ? this.dataset.textAddSubscription : this.dataset.textAdd;
+        }
+
+        /* --- Add-to-cart button states (adding / added) --- */
+        initFormStates() {
+          if (!this.form || !this.addButton) return;
+          this._onCartChange = (event) => {
+            if (!this._adding) return;
+            this._adding = false;
+            window.clearTimeout(this._revertTimer);
+            // A refused add also re-reads the cart: the drawer shows why, so
+            // the button goes back to its label instead of saying "Added".
+            if (event && event.detail && event.detail.failed) {
+              this.restoreButton();
+              return;
+            }
+            // The button keeps its "Add to cart" wording, so a second add is
+            // always on offer; the confirmation goes to the live region only.
+            if (this.addLabel && !this.addButton.disabled) this.addLabel.textContent = this.addText();
+            if (this.addStatus) this.addStatus.textContent = this.dataset.textAdded;
+            this._revertTimer = window.setTimeout(() => this.restoreButton(), 2000);
+          };
+          document.addEventListener('fl:cart:change', this._onCartChange, { signal: this.flSignal });
+          this.form.addEventListener('submit', () => {
+            this._adding = true;
+            if (this.addLabel) this.addLabel.textContent = this.dataset.textAdding;
+            if (this.addStatus) this.addStatus.textContent = this.dataset.textAdding;
+            window.clearTimeout(this._revertTimer);
+            this._revertTimer = window.setTimeout(() => {
+              this._adding = false;
+              this.restoreButton();
+            }, 8000);
+          }, { signal: this.flSignal });
+        }
+      }
+    );
+  }
+{% endjavascript %}
+
+{% schema %}
+{
+  "name": "t:names.featured_product",
+  "settings": [
+    {
+      "type": "product",
+      "id": "product",
+      "label": "t:labels.product"
+    },
+    {
+      "type": "select",
+      "id": "media_position",
+      "label": "t:labels.media_position_on_desktop",
+      "options": [
+        {
+          "value": "left",
+          "label": "t:labels.left"
+        },
+        {
+          "value": "right",
+          "label": "t:labels.right"
+        }
+      ],
+      "default": "left"
+    },
+    {
+      "type": "checkbox",
+      "id": "show_details_link",
+      "label": "t:labels.show_view_full_details_link",
+      "default": true
+    },
+    {
+      "type": "color_scheme",
+      "id": "color_scheme",
+      "label": "t:labels.color_scheme",
+      "default": "scheme-1"
+    },
+    {
+      "type": "header",
+      "content": "t:content.spacing"
+    },
+    {
+      "type": "range",
+      "id": "padding_top",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "t:units.px",
+      "label": "t:labels.top_padding",
+      "default": 48
+    },
+    {
+      "type": "range",
+      "id": "padding_bottom",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "t:units.px",
+      "label": "t:labels.bottom_padding",
+      "default": 48
+    }
+  ],
+  "blocks": [
+    {
+      "type": "@app"
+    },
+    {
+      "type": "custom_liquid",
+      "name": "t:names.custom_liquid",
+      "settings": [
+        {
+          "type": "liquid",
+          "id": "custom_liquid",
+          "label": "t:labels.custom_liquid",
+          "info": "t:info.add_app_snippets_or_other_liquid_code"
+        }
+      ]
+    },
+    {
+      "type": "title",
+      "name": "t:names.title",
+      "limit": 1,
+      "settings": [
+        {
+          "type": "checkbox",
+          "id": "show_vendor",
+          "label": "t:labels.show_vendor",
+          "default": false
+        }
+      ]
+    },
+    {
+      "type": "price",
+      "name": "t:names.price",
+      "limit": 1
+    },
+    {
+      "type": "variant_picker",
+      "name": "t:names.variant_picker",
+      "limit": 1
+    },
+    {
+      "type": "quantity",
+      "name": "t:names.quantity_selector",
+      "limit": 1
+    },
+    {
+      "type": "buy_buttons",
+      "name": "t:names.buy_buttons",
+      "limit": 1,
+      "settings": [
+        {
+          "type": "checkbox",
+          "id": "show_dynamic_checkout",
+          "label": "t:labels.show_dynamic_checkout_buttons",
+          "default": true
+        }
+      ]
+    },
+    {
+      "type": "description",
+      "name": "t:names.description",
+      "limit": 1
+    },
+    {
+      "type": "text",
+      "name": "t:names.text",
+      "settings": [
+        {
+          "type": "text",
+          "id": "text",
+          "label": "t:labels.text",
+          "default": "t:text_defaults.share_details_about_your_product"
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "name": "t:names.featured_product",
+      "blocks": [
+        {
+          "type": "title"
+        },
+        {
+          "type": "price"
+        },
+        {
+          "type": "variant_picker"
+        },
+        {
+          "type": "quantity"
+        },
+        {
+          "type": "buy_buttons"
+        },
+        {
+          "type": "description"
+        }
+      ]
+    }
+  ]
+}
+{% endschema %}

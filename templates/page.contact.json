@@ -1,0 +1,11 @@
+{
+  "sections": {
+    "main": {
+      "type": "contact",
+      "settings": {
+        "heading_tag": "h1"
+      }
+    }
+  },
+  "order": ["main"]
+}

@@ -1,0 +1,351 @@
+{% comment %}
+  Main blog section (blog template).
+  Blog title, then a grid of article cards: 16:9 cover image, date,
+  linked title and a short excerpt. Token-based pagination, 12 per page.
+  Card shape/colour comes from the "Blog cards" theme settings
+  (--blog-card-* tokens + blog_card_color_scheme).
+{% endcomment %}
+
+{%- liquid
+  assign card_classes = 'fl-blog__item'
+  if settings.blog_card_style == 'card'
+    assign card_classes = card_classes | append: ' fl-blog__item--card color-'
+    assign card_classes = card_classes | append: settings.blog_card_color_scheme
+  endif
+  # Wider than the page width, the slot stops growing: cap the size so a
+  # wide screen does not fetch images for a width it never gets.
+  # The page content stops at the page width minus its two margins
+  # (critical.css, --content-width): the cap follows that, not the raw page
+  # width, or a wide screen fetches the margins it never shows.
+  assign page_margins = settings.min_page_margin | times: 2
+  assign content_px = settings.max_page_width | minus: page_margins
+  # The grid is fixed (CSS below): three columns 28px apart above 989px, two
+  # 24px apart down to 750px, one on a phone. A card is the content width less
+  # those gaps, divided by the column count, not a fraction of the viewport.
+  assign article_sizes_cap = content_px | minus: 56 | divided_by: 3
+  assign article_inset = page_margins | plus: 56
+  assign article_inset_tablet = page_margins | plus: 24
+  assign article_sizes = '(min-width: ' | append: settings.max_page_width | append: 'px) ' | append: article_sizes_cap | append: 'px, (max-width: 749px) calc(100vw - ' | append: page_margins | append: 'px), (max-width: 989px) calc((100vw - ' | append: article_inset_tablet | append: 'px) / 2), calc((100vw - ' | append: article_inset | append: 'px) / 3)'
+-%}
+
+<div class="fl-blog">
+  <header class="fl-blog__head">
+    <h1 class="fl-blog__title">{{ blog.title | escape }}</h1>
+  </header>
+
+  {%- paginate blog.articles by 12 -%}
+    {%- if blog.articles.size == 0 -%}
+      <div class="fl-blog__empty">
+        <p class="fl-blog__empty-text">{{ 'blog.general.no_articles' | t }}</p>
+        <a class="fl-btn fl-btn--secondary" href="{{ routes.all_products_collection_url }}">
+          {{- 'cart.general.continue_shopping' | t -}}
+        </a>
+      </div>
+    {%- else -%}
+      <ul class="fl-blog__grid" role="list">
+        {%- for article in blog.articles -%}
+          {%- liquid
+            # Only the first cover loads at once: on a phone the grid is one
+            # column and the second cover starts about 1058px down, under the
+            # first screen (41.4 KiB fetched for nothing). On a wide screen the
+            # next two are in view and lazy loading still fetches them at once.
+            assign img_loading = 'lazy'
+            if forloop.first
+              assign img_loading = 'eager'
+            endif
+            assign excerpt = article.excerpt_or_content | strip_html | truncatewords: 24, '…'
+          -%}
+          <li class="{{ card_classes }}">
+            <div class="fl-blog__media">
+              {%- if article.image -%}
+                {{
+                  article.image
+                  | image_url: width: 1080
+                  | image_tag:
+                    widths: '360, 540, 720, 1080',
+                    sizes: article_sizes,
+                    alt: article.image.alt,
+                    loading: img_loading
+                }}
+              {%- else -%}
+                {{ 'image' | placeholder_svg_tag: 'fl-blog__placeholder' | replace: '<svg ', '<svg aria-hidden="true" focusable="false" ' }}
+              {%- endif -%}
+            </div>
+
+            {%- comment -%}
+              Date, author and number of comments, each one a setting; the
+              count only where the blog takes comments, the author only when
+              the post has one.
+            {%- endcomment -%}
+            {%- liquid
+              assign show_author = false
+              if section.settings.show_author and article.author != blank
+                assign show_author = true
+              endif
+              assign show_comments = false
+              if section.settings.show_comment_count and blog.comments_enabled?
+                assign show_comments = true
+              endif
+            -%}
+            {%- if section.settings.show_date or show_author or show_comments -%}
+              <p class="fl-blog__meta">
+                {%- if section.settings.show_date -%}
+                  {%- render 'date-long', date: article.published_at, class: 'fl-blog__date' -%}
+                {%- endif -%}
+                {%- if show_author -%}
+                  <span class="fl-blog__author">{{ article.author | escape }}</span>
+                {%- endif -%}
+                {%- if show_comments -%}
+                  <span class="fl-blog__comments">{{ 'blog.article.comment_count' | t: count: article.comments_count }}</span>
+                {%- endif -%}
+              </p>
+            {%- endif -%}
+
+            <h2 class="fl-blog__post-title">
+              <a class="fl-blog__link" href="{{ article.url }}">{{ article.title | escape }}</a>
+            </h2>
+
+            {%- if section.settings.show_excerpt and excerpt != blank -%}
+              <p class="fl-blog__excerpt">{{ excerpt }}</p>
+            {%- endif -%}
+
+            <span class="fl-blog__more" aria-hidden="true">{{ 'blog.article.read_more' | t }}</span>
+          </li>
+        {%- endfor -%}
+      </ul>
+
+      {%- if paginate.pages > 1 -%}
+        {%- assign current_page_str = paginate.current_page | append: '' -%}
+        <nav class="fl-pagination" aria-label="{{ 'general.pagination.nav_label' | t }}">
+          {%- if paginate.previous -%}
+            <a class="fl-pagination__item" href="{{ paginate.previous.url }}">
+              <span aria-hidden="true">&larr;</span>
+              <span class="visually-hidden">{{ 'general.pagination.previous_page' | t }}</span>
+            </a>
+          {%- endif -%}
+          {%- for part in paginate.parts -%}
+            {%- assign part_str = part.title | append: '' -%}
+            {%- if part.is_link -%}
+              <a
+                class="fl-pagination__item"
+                href="{{ part.url }}"
+                aria-label="{{ 'general.pagination.page' | t: number: part.title }}"
+              >
+                {{- part.title -}}
+              </a>
+            {%- elsif part_str == current_page_str -%}
+              <span class="fl-pagination__item fl-pagination__item--current" aria-current="page">
+                <span class="visually-hidden">{{ 'general.pagination.current_page' | t: number: part.title }}</span>
+                <span aria-hidden="true">{{ part.title }}</span>
+              </span>
+            {%- else -%}
+              <span class="fl-pagination__gap">{{ part.title }}</span>
+            {%- endif -%}
+          {%- endfor -%}
+          {%- if paginate.next -%}
+            <a class="fl-pagination__item" href="{{ paginate.next.url }}">
+              <span aria-hidden="true">&rarr;</span>
+              <span class="visually-hidden">{{ 'general.pagination.next_page' | t }}</span>
+            </a>
+          {%- endif -%}
+        </nav>
+      {%- endif -%}
+    {%- endif -%}
+  {%- endpaginate -%}
+</div>
+
+{% stylesheet %}
+  .fl-blog {
+    padding-block: 48px 80px;
+  }
+
+  .fl-blog__head {
+    max-width: 720px;
+    margin-bottom: 48px;
+  }
+
+  .fl-blog__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 52px 28px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* Shape/shadow/alignment come from the Blog cards theme settings. */
+  .fl-blog__item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    text-align: var(--blog-card-text-align, left);
+    border: var(--blog-card-border-width, 0) solid
+      rgba(var(--color-ink-rgb), var(--blog-card-border-opacity, 0.1));
+    border-radius: var(--blog-card-radius, 8px);
+    box-shadow: var(--blog-card-shadow);
+  }
+
+  /* "Card" style wraps the whole tile in the blog card colour scheme. */
+  .fl-blog__item--card {
+    padding: var(--blog-card-image-padding, 0);
+    background: var(--color-bg);
+  }
+
+  .fl-blog__media {
+    overflow: hidden;
+    border-radius: var(--blog-card-radius, 8px);
+    background: var(--color-surface);
+  }
+
+  .fl-blog__media img,
+  .fl-blog__placeholder {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    transition: transform 0.4s ease;
+  }
+
+  @media (hover: hover) {
+    .fl-blog__item:hover .fl-blog__media :where(img) {
+      transform: scale(1.03);
+    }
+  }
+
+  .fl-blog__date {
+    font-size: var(--font-size-xs);
+    letter-spacing: 0.02em;
+    color: var(--color-muted);
+  }
+
+  /* Date, author and comment count on one line, a dot between them (the dot
+     is decoration: its alternative text is empty). */
+  .fl-blog__meta {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0;
+    font-size: var(--font-size-xs);
+    letter-spacing: 0.02em;
+    color: var(--color-muted);
+  }
+
+  .fl-blog__meta > * + *::before {
+    content: '·' / '';
+    margin-inline: 8px;
+  }
+
+  .fl-blog__post-title {
+    font-size: calc(var(--font-size-base) * var(--heading-scale));
+    font-weight: 500;
+  }
+
+  /* A 44px target on its own (WCAG 2.5.5), the title centred in it: 25px
+     tall before, as tall as its line. */
+  .fl-blog__link {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    text-decoration: none;
+  }
+
+  .fl-blog__link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  @media (hover: hover) {
+    .fl-blog__link:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .fl-blog__excerpt {
+    font-size: var(--font-size-md);
+    color: var(--color-muted);
+  }
+
+  .fl-blog__more {
+    align-self: flex-start;
+    margin-top: 4px;
+    font-size: var(--font-size-sm);
+    color: var(--color-muted);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  @media (hover: hover) {
+    .fl-blog__item:hover .fl-blog__more {
+      color: var(--color-ink);
+    }
+  }
+
+  .fl-blog__empty {
+    padding-block: 72px;
+    text-align: center;
+  }
+
+  .fl-blog__empty-text {
+    color: var(--color-muted);
+  }
+
+  @media (hover: hover) {
+    .fl-pagination__item:where(a):hover {
+      color: var(--color-ink);
+      background: var(--color-surface);
+    }
+  }
+
+
+  @media (max-width: 989px) {
+    .fl-blog__grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 44px 24px;
+    }
+  }
+
+  @media (max-width: 749px) {
+    .fl-blog__head {
+      margin-bottom: 36px;
+    }
+
+    .fl-blog__grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 40px;
+    }
+  }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "t:names.blog_posts",
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "show_date",
+      "label": "t:labels.show_publication_date",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "show_author",
+      "label": "t:labels.show_author",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "show_comment_count",
+      "label": "t:labels.blog_list.show_comment_count",
+      "info": "t:info.blog_list.show_comment_count",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "show_excerpt",
+      "label": "t:labels.show_excerpt",
+      "default": true
+    }
+  ]
+}
+{% endschema %}
